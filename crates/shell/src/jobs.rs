@@ -374,6 +374,10 @@ pub fn github(link: &Link, user: &str) {
 pub fn claude_file() -> PathBuf {
     data_dir().join("claude.json")
 }
+/// Cached output of `agy usage --json`.
+pub fn antigravity_file() -> PathBuf {
+    data_dir().join("antigravity.json")
+}
 fn age(p: &std::path::Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
 }
@@ -386,6 +390,8 @@ pub struct Found {
     pub t3: Option<usize>,
     /// The Claude app writes its limits down here.
     pub claude: bool,
+    /// Antigravity CLI (`agy`) is installed on this PC.
+    pub antigravity: bool,
     /// Accounts in each source of one's own.
     pub own: Vec<usize>,
 }
@@ -404,9 +410,13 @@ pub fn agents(link: &Link) {
         link.send(Msg::Agents(rows.map(|r| smooth_core::agents::agents(&r))));
     });
 }
+static LIMITS_GEN: AtomicU64 = AtomicU64::new(0);
+static AGY_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Reads the limits the tools left on this computer, and whatever else the settings name.
 pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
     let (link, cfg) = (link.clone(), cfg.clone());
+    let turn = LIMITS_GEN.fetch_add(1, SeqCst) + 1;
     thread("limits", move || {
         let f = claude_file();
         let app = claude_app_file();
@@ -426,9 +436,18 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         // It reads all accounts together, so one that stayed behind was removed there.
         let newest = t3.iter().map(|p| p.seen).max().unwrap_or(0);
         t3.retain(|p| p.seen > newest - 86400);
-        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, own: vec![] };
+        let agy = agy_bin();
+        let mut found = Found { codex_since, t3: files.map(|_| t3.len()), claude, antigravity: agy.is_some(), own: vec![] };
         if cfg.t3 {
             all.extend(t3);
+        }
+        if cfg.antigravity {
+            if let Some(bin) = &agy {
+                all.extend(antigravity_cached());
+                if antigravity_needs_refresh() {
+                    refresh_antigravity(link.clone(), cfg.clone(), bin.clone());
+                }
+            }
         }
         for s in &cfg.sources {
             let own = match s.starts_with("https://") {
@@ -444,14 +463,68 @@ pub fn limits(link: &Link, cfg: &smooth_core::config::Ai) {
         all.sort_by_key(|p| match p.id.as_str() {
             "claude" => 0,
             "codex" => 1,
-            _ => 2 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
+            "antigravity" => 2,
+            _ => 3 + maker.iter().position(|m| *m == p.maker).unwrap_or(0),
         });
-        // A slow custom source may have kept this worker alive across an account switch.
-        if home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
+        // A slow custom source or newer toggle change may have superseded this worker.
+        if LIMITS_GEN.load(SeqCst) == turn && home.as_ref().and_then(|p| age(&p.join("auth.json"))) == codex_since {
             link.send(Msg::Limits(all, found));
         }
     });
 }
+fn agy_bin() -> Option<PathBuf> {
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        let p = PathBuf::from(local).join("agy").join("bin").join("agy.exe");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path).flat_map(|d| [d.join("agy.exe"), d.join("agy.cmd")]).find(|p| p.is_file())
+}
+static AGY_KEPT: Mutex<Option<(Instant, Option<Plan>)>> = Mutex::new(None);
+pub fn clear_antigravity_cache() {
+    *AGY_KEPT.lock().unwrap() = None;
+}
+fn antigravity_cached() -> Option<Plan> {
+    if let Some((_, plan)) = AGY_KEPT.lock().unwrap().as_ref() {
+        return plan.clone();
+    }
+    let f = antigravity_file();
+    let text = std::fs::read_to_string(&f).ok()?;
+    usage::antigravity(&text, age(&f).unwrap_or_else(os::util::now))
+}
+fn antigravity_needs_refresh() -> bool {
+    AGY_KEPT.lock().unwrap().as_ref().is_none_or(|(at, _)| at.elapsed().as_secs() >= 290)
+}
+fn refresh_antigravity(link: Link, cfg: smooth_core::config::Ai, bin: PathBuf) {
+    if AGY_BUSY.swap(true, SeqCst) {
+        return;
+    }
+    thread("antigravity", move || {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Command, Stdio};
+        let out = Command::new(&bin).args(["usage", "--json"]).stdin(Stdio::null()).creation_flags(0x0800_0000).output().ok();
+        let now = os::util::now();
+        let plan = out
+            .filter(|o| o.status.success())
+            .and_then(|o| {
+                let text = String::from_utf8_lossy(&o.stdout);
+                let p = usage::antigravity(&text, now)?;
+                let _ = std::fs::write(antigravity_file(), text.as_bytes());
+                Some(p)
+            })
+            .or_else(|| {
+                let f = antigravity_file();
+                let text = std::fs::read_to_string(&f).ok()?;
+                usage::antigravity(&text, age(&f).unwrap_or(now))
+            });
+        *AGY_KEPT.lock().unwrap() = Some((Instant::now(), plan));
+        AGY_BUSY.store(false, SeqCst);
+        limits(&link, &cfg);
+    });
+}
+
 /// A page, asked for at most every five minutes.
 fn fetched(url: &str) -> String {
     static KEPT: Mutex<Vec<(String, Instant, String)>> = Mutex::new(vec![]);

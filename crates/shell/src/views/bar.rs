@@ -144,6 +144,18 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     }
 }
 
+/// Best matching installed app ID for an AI provider/maker name.
+pub fn ai_app_id(st: &State, maker: &str) -> Option<String> {
+    let low = maker.to_ascii_lowercase();
+    let alt = if low == "codex" { "chatgpt" } else { low.as_str() };
+    st.apps
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case(maker))
+        .or_else(|| st.apps.iter().find(|a| a.name.to_ascii_lowercase().contains(&low) || a.id.to_ascii_lowercase().contains(&low)))
+        .or_else(|| st.apps.iter().find(|a| a.name.to_ascii_lowercase().contains(alt) || a.id.to_ascii_lowercase().contains(alt)))
+        .map(|a| a.id.clone())
+}
+
 /// The AI accounts on the bar, each with the limit that stands for it.
 fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
     let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
@@ -375,11 +387,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Ai => {
             let mut any = false;
             let cfg = &st.cfg.ai;
-            if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
+            let items: Vec<_> = on_bar(st).collect();
+            if cfg.detail == Detail::Rings && !items.is_empty() {
+                if items.len() == 1 {
+                    if let Some(app_id) = ai_app_id(st, &items[0].0.maker) {
+                        let v = items[0].1.used / 100.0;
+                        let shown = cfg.shown(v);
+                        f.x = (f.h - 28.0) / 2.0;
+                        f.add(28.0, |ui, r| {
+                            ui.picture(&IconRef::App(app_id), r.center(16.0, 16.0));
+                            ui.p.ring(r.cx(), r.cy(), 12.2, 2.2, shown, if v > 0.8 { load_color(&c, v) } else { c.accent }, load_track(&c, v));
+                        });
+                        f.x += (f.h - 28.0) / 2.0;
+                        return;
+                    }
+                }
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
                 f.x = (f.h - 24.0) / 2.0;
                 f.add(24.0, |ui, r| {
-                    for (i, (_, w)) in on_bar(st).take(3).enumerate() {
+                    for (i, (_, w)) in items.iter().take(3).enumerate() {
                         let v = w.used / 100.0;
                         ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
                     }
@@ -387,12 +413,21 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.x += (f.h - 24.0) / 2.0;
                 return;
             }
-            for (p, w) in on_bar(st) {
+            let single = items.len() == 1;
+            for (p, w) in items {
                 let v = w.used / 100.0;
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                let app_id = single.then(|| ai_app_id(st, &p.maker)).flatten();
+                if let Some(id) = app_id {
+                    f.add(24.0, |ui, r| {
+                        ui.picture(&IconRef::App(id), r.center(14.0, 14.0));
+                        ui.p.ring(r.cx(), r.cy(), 10.5, 2.2, shown, load_color(&c, v), load_track(&c, v));
+                    });
+                } else {
+                    f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                }
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);

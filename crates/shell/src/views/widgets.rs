@@ -283,11 +283,13 @@ fn plans_height(st: &State) -> f32 {
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let gear = rect(a.right() - 26.0, a.y - 3.0, 30.0, 30.0);
+    let refresh = rect(gear.x - 32.0, a.y - 3.0, 30.0, 30.0);
     let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
     let w = ui.p.measure(tr("AI limits"), 15.0, 600) + 9.0;
-    ui.text(what, rect(a.x + w, a.y + 1.0, a.w - w - 30.0, 24.0), 12.5, 400, ui.c.faint);
+    ui.text(what, rect(a.x + w, a.y + 1.0, a.w - w - 64.0, 24.0), 12.5, 400, ui.c.faint);
     title(ui, &mut a, tr("AI limits"), "");
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
+    ui.icon_button(refresh, g::REFRESH, tr("Refresh"), Act::RefreshLimits);
     a.cut_top(4.0);
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(36.0);
@@ -304,10 +306,9 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
     h.h = 22.0;
     // The program of that service lends its icon, if it is here.
-    let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
     let icon = h.cut_left(22.0);
-    match app {
-        Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
+    match super::bar::ai_app_id(st, &p.maker) {
+        Some(id) => ui.picture(&IconRef::App(id), icon),
         None => letter(ui.p, &c, &p.maker, icon),
     }
     h.cut_left(9.0);

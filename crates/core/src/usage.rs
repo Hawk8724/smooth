@@ -298,6 +298,42 @@ pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
     list.iter().filter_map(plan).collect()
 }
 
+/// Output of `agy usage --json`.
+pub fn antigravity(json: &str, seen: i64) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let groups = v.pointer("/command/data/groups").or_else(|| v.get("groups"))?.as_array()?;
+    let mut windows = vec![];
+    for g in groups {
+        let gname = g.get("name").and_then(Value::as_str).unwrap_or_default();
+        let prefix = if gname.contains("Gemini") {
+            "Gemini"
+        } else if gname.contains("Claude") {
+            "Claude & GPT"
+        } else {
+            gname
+        };
+        let Some(buckets) = g.get("buckets").and_then(Value::as_array) else { continue };
+        for b in buckets {
+            let Some(rem) = num(b, &["remaining_fraction", "remainingFraction"]) else { continue };
+            let used = ((1.0 - rem).clamp(0.0, 1.0) * 100.0) as f32;
+            let win_kind = b.get("window").and_then(Value::as_str).unwrap_or_default();
+            let (length, win_tag) = match win_kind {
+                "5h" => (5 * 3600, "5h"),
+                "weekly" => (7 * DAY, "Week"),
+                other => (0, other),
+            };
+            let resets_at = b.get("reset_time").or_else(|| b.get("resetTime")).and_then(moment).unwrap_or(0);
+            let label = match (prefix.is_empty(), win_tag.is_empty()) {
+                (false, false) => format!("{prefix} · {win_tag}"),
+                (false, true) => prefix.into(),
+                _ => win_tag.into(),
+            };
+            windows.push(Window { label, used, resets_at, length });
+        }
+    }
+    (!windows.is_empty()).then(|| Plan { id: "antigravity".into(), name: "Antigravity".into(), maker: "Antigravity".into(), windows, seen, spare: 0 })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -444,5 +480,37 @@ mod tests {
     #[test]
     fn says_it_once() {
         assert_eq!([turn(89.0, 91.0), turn(91.0, 95.0), turn(95.0, 89.0), turn(95.0, 0.0), turn(0.0, 10.0)], [Some(Turn::NearlyOut), None, None, Some(Turn::Fresh), None]);
+    }
+    #[test]
+    fn reads_antigravity() {
+        let json = r#"{
+            "status":"SUCCESS",
+            "command":{"name":"usage","data":{"groups":[
+                {"name":"Gemini Models","buckets":[
+                    {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.875,"reset_time":"2027-01-03T06:29:25Z"},
+                    {"id":"gemini-5h","window":"5h","remaining_fraction":0.782,"reset_time":"2026-12-27T16:12:46Z"}
+                ]},
+                {"name":"Claude and GPT models","buckets":[
+                    {"id":"3p-weekly","window":"weekly","remaining_fraction":1},
+                    {"id":"3p-5h","window":"5h","remaining_fraction":1}
+                ]}
+            ]}}
+        }"#;
+        let p = antigravity(json, 100).unwrap();
+        assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen), ("antigravity", "Antigravity", "Antigravity", 100));
+        assert_eq!(p.windows.len(), 4);
+        assert_eq!(p.windows[0].label, "Gemini · Week");
+        assert!((p.windows[0].used - 12.5).abs() < 0.01);
+        assert_eq!(p.windows[0].length, 7 * DAY);
+        assert!(p.windows[0].resets_at > 0);
+        assert_eq!(p.windows[1].label, "Gemini · 5h");
+        assert!((p.windows[1].used - 21.8).abs() < 0.01);
+        assert_eq!(p.windows[1].length, 5 * 3600);
+        assert_eq!(p.windows[2].label, "Claude & GPT · Week");
+        assert_eq!(p.windows[2].used, 0.0);
+        assert_eq!(p.windows[3].label, "Claude & GPT · 5h");
+        assert_eq!(p.windows[3].used, 0.0);
+        assert!((p.main(Number::Fullest, 0).unwrap().used - 21.8).abs() < 0.01);
+        assert_eq!(antigravity("{}", 0), None);
     }
 }

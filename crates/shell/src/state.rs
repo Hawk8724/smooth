@@ -163,6 +163,7 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    RefreshLimits,
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),

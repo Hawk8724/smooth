@@ -555,3 +555,5 @@ km/h = km/h
 10 s = 10 giây
 20 s = 20 giây
 Auto = Tự động
+Reads your limits from Antigravity CLI = Đọc giới hạn từ Antigravity CLI
+Antigravity CLI is not on this computer = Antigravity CLI không có trên máy tính này

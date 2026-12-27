@@ -87,6 +87,10 @@ impl App {
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
             }
+            Act::RefreshLimits => {
+                jobs::clear_antigravity_cache();
+                jobs::limits(&self.link, &self.st.cfg.ai);
+            }
             Act::Uninstall(id) => {
                 self.expect();
                 self.close(false);
