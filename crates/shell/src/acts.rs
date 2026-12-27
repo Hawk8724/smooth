@@ -87,6 +87,11 @@ impl App {
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
             }
+            Act::NextKeyboard => {
+                util::next_keyboard_layout();
+                self.st.kbd = util::keyboard_layout();
+                self.dirty |= topic::CLOCK;
+            }
             Act::Uninstall(id) => {
                 self.expect();
                 self.close(false);

@@ -204,7 +204,7 @@ pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
 }
 pub fn degrees(st: &State, t: f32) -> String {
     let t = if st.cfg.weather.units == smooth_core::config::Units::Fahrenheit { t * 1.8 + 32.0 } else { t };
-    format!("{}°", t.round() as i32)
+    smooth_core::i18n::digits(&format!("{}°", t.round() as i32))
 }
 pub fn net_glyph(st: &State) -> char {
     let n = &st.net;
@@ -311,8 +311,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
+            if st.kbd_count > 1 && !st.kbd.is_empty() {
+                chunk(f, tr("Keyboard language"), st.kbd.clone(), Act::NextKeyboard, &mut |f| {
+                    f.sized(&st.kbd, "EN", 12.0, 600, c.dim);
+                });
+            }
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                let d_num = if smooth_core::i18n::is_jalali() { smooth_core::date::Jalali::from_date(day).d } else { day.d };
+                f.text(&smooth_core::i18n::digits(&format!("{} {}", weekday_short(day.weekday()), d_num)), 13.0, 400, c.dim);
                 f.gap(7.0);
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
             });
@@ -410,7 +416,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
-            f.text(&today.to_string(), 13.0, 600, c.text);
+            f.text(&smooth_core::i18n::digits(&today.to_string()), 13.0, 600, c.text);
             f.gap(5.0);
             f.text(tr("today"), 12.5, 400, c.dim);
             f.gap(9.0);
@@ -627,7 +633,7 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
             });
             f.gap(10.0);
-            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 15.0, 600, c.text);
+            f.sized(&smooth_core::i18n::digits(&countdown(left.ceil() as i64)), &smooth_core::i18n::digits(&countdown(t.total)), 15.0, 600, c.text);
             f.gap(8.0);
             f.text(
                 if t.paused.is_some() {
@@ -726,7 +732,7 @@ fn pill(f: &mut Flow, st: &State) {
             let w = f.sh.measure(&title, 13.0, 600, None).0.min(210.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&title, r, 13.0, 600, c.text));
             f.gap(8.0);
-            f.text(&if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
+            f.text(&if min > 0 { tr("in {}").replace("{}", &smooth_core::i18n::digits(&format!("{min} {}", tr("min")))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
             f.gap(18.0);
         }
     }
@@ -744,12 +750,12 @@ pub fn spaced(d: &str) -> String {
 /// A one-time code from a notification.
 pub fn code(ui: &mut Ui) {
     let Some(k) = &ui.st.code else { return };
-    let c = ui.c;
+    let (c, rtl) = (ui.c, ui.rtl());
     let mut a = ui.p.area().inset(22.0, 20.0);
     let mut head = a.cut_top(22.0);
-    ui.icon_button(head.cut_right(24.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.p.icon(g::KEY, head.cut_left(18.0), 14.0, c.dim);
-    head.cut_left(8.0);
+    ui.icon_button(head.cut_end(24.0, rtl), g::CLOSE, tr("Close"), Act::Close);
+    ui.p.icon(g::KEY, head.cut_start(18.0, rtl), 14.0, c.dim);
+    head.cut_start(8.0, rtl);
     ui.text(&tr("Code from {}").replace("{}", &k.from), head, 13.0, 400, c.dim);
     a.cut_top(16.0);
     let row = a.cut_top(60.0);

@@ -48,7 +48,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
     ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
@@ -64,13 +64,13 @@ pub fn draw(ui: &mut Ui) {
         + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
     ui.out.body = Some((a, list));
 
-    let me = foot.cut_left(260.0);
-    let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
+    let me = foot.cut_start(260.0, rtl);
+    let pic = rect(if rtl { me.right() - 30.0 } else { me.x }, me.cy() - 15.0, 30.0, 30.0);
     ui.p.fill(pic, 15.0, c.accent);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
     ui.center(&initial, pic, 13.5, 600, c.on_accent);
-    ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
+    ui.text(name, rect(if rtl { me.x } else { pic.right() + 10.0 }, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
@@ -78,7 +78,7 @@ pub fn draw(ui: &mut Ui) {
         (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
         (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
     ] {
-        let b = foot.cut_right(40.0);
+        let b = foot.cut_end(40.0, rtl);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
 }
@@ -100,7 +100,7 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
 }
 
 pub fn body(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let mut a = ui.p.area();
     ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     let pins = pinned(st);
@@ -108,19 +108,19 @@ pub fn body(ui: &mut Ui) {
         ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
     }
     for row in pins.chunks(COLS) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+        for (id, r) in row.iter().zip(a.cut_top(TILE).columns_dir(COLS, 0.0, rtl)) {
             tile(ui, r, id);
         }
     }
     if recent(st) > 0 {
         ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
+            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns_dir(2, 6.0, rtl)) {
                 r = r.inset(2.0, 2.0);
                 ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
-                r.cut_left(8.0);
-                ui.picture(&IconRef::File(path.clone()), r.cut_left(28.0).center(26.0, 26.0));
-                r.cut_left(10.0);
+                r.cut_start(8.0, rtl);
+                ui.picture(&IconRef::File(path.clone()), r.cut_start(28.0, rtl).center(26.0, 26.0));
+                r.cut_start(10.0, rtl);
                 ui.text(name, r, 12.5, 400, c.text);
             }
         }
@@ -130,27 +130,27 @@ pub fn body(ui: &mut Ui) {
         ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
     }
     for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+        for (app, r) in row.iter().zip(a.cut_top(TILE).columns_dir(COLS, 0.0, rtl)) {
             tile(ui, r, &app.id);
         }
     }
 }
 
 fn results(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let mut foot = a.cut_bottom(20.0);
     for (key, what) in [("Enter", tr("Open")), ("Ctrl + Enter", tr("As administrator")), ("↑ ↓", tr("Choose")), ("Esc", tr("Close"))] {
         let w = ui.p.measure(key, 11.0, 600) + 12.0;
-        let k = foot.cut_left(w);
+        let k = foot.cut_start(w, rtl);
         ui.p.fill(k, 6.0, c.track);
         ui.center(key, k, 11.0, 600, c.dim);
-        foot.cut_left(7.0);
+        foot.cut_start(7.0, rtl);
         let w = ui.p.measure(what, 11.5, 400) + 18.0;
-        ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
+        ui.text(what, foot.cut_start(w, rtl), 11.5, 400, c.faint);
     }
     a.cut_bottom(12.0);
-    let mut side = a.cut_right(a.w * 0.4);
-    a.cut_right(14.0);
+    let mut side = a.cut_end(a.w * 0.4, rtl);
+    a.cut_end(14.0, rtl);
     if st.results.is_empty() {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;

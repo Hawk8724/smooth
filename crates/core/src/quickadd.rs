@@ -196,7 +196,7 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
         text = narrow(&text).split_whitespace().map(|p| apart(w, p) + " ").collect();
     }
     let toks: Vec<&str> = text.split_whitespace().collect();
-    let low: Vec<String> = toks.iter().map(|t| t.trim_matches([',', ';']).to_lowercase()).collect();
+    let low: Vec<String> = toks.iter().map(|t| crate::i18n::normalize_digits(&t.trim_matches([',', ';']).to_lowercase())).collect();
     let mut day = None;
     let mut minutes = None;
     // The places of the words that make the title.
@@ -245,11 +245,13 @@ fn read(say: Say, text: &str, today: Date, page: Date) -> Option<Entry> {
     (!title.is_empty()).then_some(Entry { title, day: day.unwrap_or(page), minutes })
 }
 
-/// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones.
+/// The wide letters and signs of a Chinese or Japanese keyboard as ordinary ones, plus Persian/Arabic digits.
 fn narrow(text: &str) -> String {
     let one = |c: char| match c {
         '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
         '\u{3000}' => ' ',
+        '\u{06F0}'..='\u{06F9}' => char::from_u32('0' as u32 + (c as u32 - 0x06F0)).unwrap_or(c),
+        '\u{0660}'..='\u{0669}' => char::from_u32('0' as u32 + (c as u32 - 0x0660)).unwrap_or(c),
         c => c,
     };
     text.chars().map(one).collect()
@@ -444,6 +446,10 @@ mod tests {
             ("ja", "午後３時に電話", "電話", 0, Some(900)),
             ("ja", "明日の会議の資料", "明日の会議の資料", 0, None),
             ("ja", "今日中に返事", "今日中に返事", 0, None),
+            ("fa", "دندانپزشک فردا ساعت ۱۵:۳۰", "دندانپزشک", 1, Some(930)),
+            ("fa", "ناهار امروز ساعت 13:00", "ناهار", 0, Some(780)),
+            ("fa", "تماس با علی پس‌فردا", "تماس با علی", 2, None),
+            ("fa", "شام شنبه ساعت ۸ شب", "شام", 2, Some(1200)),
         ];
         let wrong = all.iter().filter_map(|(code, text, title, ahead, time)| {
             let e = read(&say(&["en", code]), text, t, t)?;
@@ -509,6 +515,8 @@ mod tests {
             ("타이머 25", 1500),
             ("zamanlayıcı 90 sn", 90),
             ("hẹn giờ 5 phút", 300),
+            ("تایمر ۱۵ دقیقه", 900),
+            ("زمان‌سنج 1 ساعت 30 دقیقه", 5400),
             ("timer", 0),
             ("timers 10", 0),
         ] {

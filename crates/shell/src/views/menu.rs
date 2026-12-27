@@ -167,7 +167,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
-    let c = ui.c;
+    let (c, rtl) = (ui.c, ui.rtl());
     let mut a = ui.p.area().inset(7.0, 7.0);
     for i in items(ui.st, ui.ctx.monitor, m) {
         let Some(i) = i else {
@@ -183,11 +183,11 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.spot(r, &i.label, 11.0, i.act);
         let mut q = r.inset(11.0, 0.0);
         let col = if i.bad { c.bad } else { c.text };
-        let place = q.cut_left(16.0);
+        let place = q.cut_start(16.0, rtl);
         if i.glyph != NONE {
             ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
         }
-        q.cut_left(12.0);
+        q.cut_start(12.0, rtl);
         ui.text(&i.label, q, 13.0, 400, col);
     }
 }

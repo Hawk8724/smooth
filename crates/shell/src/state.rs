@@ -163,6 +163,7 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    NextKeyboard,
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -434,6 +435,8 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    pub kbd: String,
+    pub kbd_count: usize,
 }
 
 impl State {
@@ -514,6 +517,8 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            kbd: os::util::keyboard_layout(),
+            kbd_count: os::util::typed_languages().len(),
         }
     }
     pub fn today(&self) -> Date {
@@ -528,7 +533,7 @@ impl State {
         }
     }
     pub fn clock(&self, minutes: i64) -> String {
-        smooth_core::date::clock(minutes, self.h24())
+        smooth_core::i18n::digits(&smooth_core::date::clock(minutes, self.h24()))
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())

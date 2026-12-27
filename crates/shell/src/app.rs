@@ -547,6 +547,10 @@ impl App {
         match t {
             Tick::Minute => {
                 self.st.now = util::local_now();
+                let kbd = util::keyboard_layout();
+                if kbd != self.st.kbd {
+                    self.st.kbd = kbd;
+                }
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
@@ -1178,6 +1182,7 @@ impl App {
         smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
         smooth_core::i18n::set_typed(&util::typed_languages());
         self.gfx.shared.set_locale(smooth_core::i18n::tag());
+        self.gfx.shared.set_rtl(smooth_core::i18n::is_rtl());
         let dark = match cfg.look.theme {
             Theme::Dark => true,
             Theme::Light => false,

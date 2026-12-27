@@ -167,6 +167,30 @@ pub fn typed_languages() -> Vec<String> {
     let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
     all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
+/// Short layout code (`"EN"`, `"FA"`, …) of the foreground window's keyboard.
+pub fn keyboard_layout() -> String {
+    unsafe {
+        let fg = GetForegroundWindow();
+        let tid = if fg.0.is_null() { 0 } else { GetWindowThreadProcessId(fg, None) };
+        let hkl = windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout(tid);
+        let name = language_name(hkl.0 as usize as u16);
+        let code = name.split('-').next().unwrap_or(&name).trim();
+        if code.is_empty() {
+            "EN".into()
+        } else {
+            code.to_ascii_uppercase()
+        }
+    }
+}
+/// Ask the foreground window to switch to the next keyboard layout.
+pub fn next_keyboard_layout() {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if !fg.0.is_null() {
+            let _ = PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(2), LPARAM(0));
+        }
+    }
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {

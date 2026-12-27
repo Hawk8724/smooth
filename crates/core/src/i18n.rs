@@ -118,6 +118,9 @@ struct Head {
     /// What Windows calls it, such as `pl`, or `zh-TW` and `zh-HK`. The code, when the file does not say.
     tags: Vec<&'static str>,
     rule: Rule,
+    rtl: bool,
+    jalali: bool,
+    persian_digits: bool,
     decimal_comma: bool,
     /// `{}%`, unless the sign stands elsewhere.
     percent: &'static str,
@@ -154,6 +157,9 @@ impl Head {
             name: "",
             tags: vec![],
             rule: Rule::OneOther,
+            rtl: false,
+            jalali: false,
+            persian_digits: false,
             decimal_comma: false,
             percent: "{}%",
             long_date: "{weekday}, {month} {day}",
@@ -179,6 +185,9 @@ impl Head {
                         _ => Rule::OneOther,
                     }
                 }
+                "rtl" => c.rtl = value == "true",
+                "calendar" => c.jalali = value == "jalali",
+                "digits" => c.persian_digits = value == "persian",
                 "decimal" => c.decimal_comma = value == ",",
                 "percent" => c.percent = value,
                 "long_date" => c.long_date = value,
@@ -238,7 +247,7 @@ macro_rules! languages {
     };
 }
 // English first, then by name. A new language is added here and gets its file in `lang/`.
-languages!("en" "cs" "de" "es" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
+languages!("en" "cs" "de" "es" "fa" "fr" "it" "hu" "pl" "pt" "vi" "tr" "ru" "ja" "zh-cn" "zh-tw" "ko");
 
 pub fn locales() -> &'static [Locale] {
     &LOCALES
@@ -290,6 +299,32 @@ pub fn resolve(setting: &str, system: &str) -> &'static str {
 pub fn decimal_comma() -> bool {
     current().head().decimal_comma
 }
+pub fn is_rtl() -> bool {
+    current().head().rtl
+}
+pub fn is_jalali() -> bool {
+    current().head().jalali
+}
+pub fn digits(s: &str) -> String {
+    if !current().head().persian_digits {
+        return s.to_string();
+    }
+    s.chars()
+        .map(|c| match c {
+            '0'..='9' => char::from_u32(0x06F0 + (c as u32 - '0' as u32)).unwrap_or(c),
+            _ => c,
+        })
+        .collect()
+}
+pub fn normalize_digits(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            '\u{06F0}'..='\u{06F9}' => char::from_u32('0' as u32 + (c as u32 - 0x06F0)).unwrap_or(c),
+            '\u{0660}'..='\u{0669}' => char::from_u32('0' as u32 + (c as u32 - 0x0660)).unwrap_or(c),
+            _ => c,
+        })
+        .collect()
+}
 
 pub fn tr(en: &'static str) -> &'static str {
     current().texts().one.get(en).copied().unwrap_or(en)
@@ -308,15 +343,16 @@ pub fn words() -> Vec<&'static Words> {
 pub fn plural(n: u64, one: &str, many: &str) -> String {
     let c = current();
     let form = c.texts().forms.get(format!("{one}|{many}").as_str()).and_then(|f| f.get(c.head().rule.form(n)).copied());
-    match form.unwrap_or(if n == 1 { one } else { many }) {
+    let out = match form.unwrap_or(if n == 1 { one } else { many }) {
         f if f.contains("{}") => f.replace("{}", &n.to_string()),
         f => format!("{n} {f}"),
-    }
+    };
+    digits(&out)
 }
 
 /// `50%`, or `%50` in Turkish.
 pub fn percent(n: impl std::fmt::Display) -> String {
-    current().head().percent.replace("{}", &n.to_string())
+    digits(&current().head().percent.replace("{}", &n.to_string()))
 }
 
 /// A name from the list of the language, or from English where it has none.
@@ -334,7 +370,13 @@ pub fn month(m: u8) -> &'static str {
 }
 /// `December 2026`.
 pub fn month_year(d: crate::date::Date) -> String {
-    current().head().month_year.replace("{month}", month(d.m)).replace("{year}", &d.y.to_string())
+    let (m, y) = if is_jalali() {
+        let j = crate::date::Jalali::from_date(d);
+        (j.m, j.y)
+    } else {
+        (d.m, d.y)
+    };
+    digits(&current().head().month_year.replace("{month}", month(m)).replace("{year}", &y.to_string()))
 }
 /// Polish names of days are written small, but not at the beginning of a line.
 pub fn capital(s: &str) -> String {
@@ -343,15 +385,21 @@ pub fn capital(s: &str) -> String {
 }
 /// `Thursday, December 24` / `czwartek, 24 grudnia`.
 pub fn long_date(d: crate::date::Date) -> String {
-    let month = name(|c| &c.months, (d.m.max(1) as usize - 1) % 12);
-    current().head().long_date.replace("{weekday}", weekday(d.weekday())).replace("{day}", &d.d.to_string()).replace("{month}", month)
+    let (m, day) = if is_jalali() {
+        let j = crate::date::Jalali::from_date(d);
+        (j.m, j.d)
+    } else {
+        (d.m, d.d)
+    };
+    let month = name(|c| &c.months, (m.max(1) as usize - 1) % 12);
+    digits(&current().head().long_date.replace("{weekday}", weekday(d.weekday())).replace("{day}", &day.to_string()).replace("{month}", month))
 }
 
 pub fn span(secs: i64) -> String {
-    duration_units(crate::date::span(secs))
+    digits(&duration_units(crate::date::span(secs)))
 }
 pub fn exact(secs: i64) -> String {
-    duration_units(crate::date::exact(secs))
+    digits(&duration_units(crate::date::exact(secs)))
 }
 fn duration_units(s: String) -> String {
     let units = &current().head().units;
@@ -459,6 +507,14 @@ mod tests {
         assert_eq!((percent(50), exact(90)), ("%50".into(), "1dk 30sn".into()));
         set_language("fr");
         assert_eq!([plural(0, "day", "days"), plural(1, "day", "days"), plural(2, "day", "days")], ["0 jour", "1 jour", "2 jours"].map(String::from));
+        set_language("fa");
+        assert!(is_rtl() && is_jalali());
+        assert_eq!(detect("fa-IR"), "fa");
+        assert_eq!(long_date(d), "پنج‌شنبه، ۳ دی");
+        assert_eq!(month_year(d), "دی ۱۴۰۵");
+        assert_eq!(plural(5, "window", "windows"), "۵ پنجره");
+        assert_eq!((percent(50), exact(90)), ("۵۰٪".into(), "۱د ۳۰ث".into()));
+        assert_eq!(normalize_digits("۱۲۳۴۵۶۷۸۹۰"), "1234567890");
         set_language("en");
     }
     #[test]

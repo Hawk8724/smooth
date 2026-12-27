@@ -28,17 +28,17 @@ fn grid(st: &State) -> bool {
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut top = a.cut_top(TOP);
     let sorts: Vec<_> = Sort::ALL.iter().map(|s| (sort_name(*s).to_string(), *s == st.sort, Act::Sort(*s))).collect();
     let w: f32 = sorts.iter().map(|s| ui.p.measure(&s.0, 12.5, 600) + 26.0).fold(0.0, f32::max) * sorts.len() as f32;
-    ui.segments(top.cut_right(w.min(top.w * 0.55)), &sorts);
-    top.cut_right(10.0);
+    ui.segments(top.cut_end(w.min(top.w * 0.55), rtl), &sorts);
+    top.cut_end(10.0, rtl);
     // What is kept for good stays, so there has to be something else to clear.
     if st.clips.iter().any(|id| st.stash.get(*id).is_some_and(|i| !i.pinned)) {
-        let b = top.cut_left(TOP);
-        top.cut_left(10.0);
+        let b = top.cut_start(TOP, rtl);
+        top.cut_start(10.0, rtl);
         // The shape of the field it stands next to.
         ui.p.fill(b, 14.0, c.well);
         ui.p.icon(g::DELETE, b, 16.0, c.dim);
@@ -53,14 +53,19 @@ pub fn draw(ui: &mut Ui) {
     a.cut_bottom(12.0);
     let n = plural(st.clips.len() as u64, "item", "items");
     let w = ui.p.measure(&n, 11.5, 400) + 4.0;
-    ui.right(&n, foot.cut_right(w), 11.5, 400, c.faint);
+    let nr = foot.cut_end(w, rtl);
+    if rtl {
+        ui.text(&n, nr, 11.5, 400, c.faint);
+    } else {
+        ui.right(&n, nr, 11.5, 400, c.faint);
+    }
     for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", tr("Keep")), ("Del", tr("Delete")), ("Esc", tr("Close"))] {
-        let k = foot.cut_left(ui.p.measure(key, 11.0, 600) + 12.0);
+        let k = foot.cut_start(ui.p.measure(key, 11.0, 600) + 12.0, rtl);
         ui.p.fill(k, 6.0, c.track);
         ui.center(key, k, 11.0, 600, c.dim);
-        foot.cut_left(7.0);
+        foot.cut_start(7.0, rtl);
         let w = ui.p.measure(what, 11.5, 400) + 18.0;
-        ui.text(what, foot.cut_left(w), 11.5, 400, c.faint);
+        ui.text(what, foot.cut_start(w, rtl), 11.5, 400, c.faint);
     }
 
     if st.clips.is_empty() {
@@ -78,8 +83,8 @@ pub fn draw(ui: &mut Ui) {
         ui.out.body = Some((a, st.clips.len().div_ceil(COLS) as f32 * CELL));
         return;
     }
-    let side = a.cut_right(a.w * 0.42);
-    a.cut_right(14.0);
+    let side = a.cut_end(a.w * 0.42, rtl);
+    a.cut_end(14.0, rtl);
     let pins = pins(st);
     ui.out.body = Some((a, st.clips.len() as f32 * ROW + if pins > 0 { HEAD * if pins < st.clips.len() { 2.0 } else { 1.0 } } else { 0.0 }));
     if let Some(i) = st.clips.get(st.selected).and_then(|id| st.stash.get(*id)) {
@@ -104,8 +109,9 @@ pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     if grid(st) {
+        let rtl = ui.rtl();
         for (n, row) in st.clips.chunks(COLS).enumerate() {
-            for (k, (id, r)) in row.iter().zip(a.cut_top(CELL).columns(COLS, 10.0)).enumerate() {
+            for (k, (id, r)) in row.iter().zip(a.cut_top(CELL).columns_dir(COLS, 10.0, rtl)).enumerate() {
                 if let Some(i) = st.stash.get(*id) {
                     cell(ui, i, r, n * COLS + k);
                 }
@@ -137,11 +143,12 @@ pub fn body(ui: &mut Ui) {
 const ACTIONS: f32 = 3.0 * 32.0 + 6.0;
 /// What can be done with the chosen row without going to the other side for it.
 fn actions(ui: &mut Ui, i: &StashItem, q: Rect) {
+    let rtl = ui.rtl();
     let mut r = q.inset(10.0, 0.0);
     let pin = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
     // From the right, in the order they have next to the big button.
     for (glyph, label, act) in [(g::DELETE, tr("Delete"), Act::StashDelete(i.id)), (pin.0, pin.1, Act::StashPin(i.id)), (g::COPY, tr("Only copy"), Act::StashCopy(i.id))] {
-        ui.icon_button(r.cut_right(32.0).center(30.0, 30.0), glyph, label, act).tip = Some(label.into());
+        ui.icon_button(r.cut_end(32.0, rtl).center(30.0, 30.0), glyph, label, act).tip = Some(label.into());
     }
 }
 
@@ -158,20 +165,20 @@ fn choice(ui: &mut Ui, i: &StashItem, q: Rect, radius: f32, n: usize) {
     s.take = Some(i.id);
 }
 fn row(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let q = r.inset(2.0, 1.5);
     choice(ui, i, q, 14.0, n);
     if !ui.p.sees(q) {
         return;
     }
     let mut r = q.inset(5.0, 0.0);
-    tile(ui, i, r.cut_left(44.0).center(43.0, 43.0), 10.0);
-    r.cut_left(12.0);
-    r.cut_right(5.0);
+    tile(ui, i, r.cut_start(44.0, rtl).center(43.0, 43.0), 10.0);
+    r.cut_start(12.0, rtl);
+    r.cut_end(5.0, rtl);
     if n == st.selected {
-        r.cut_right(ACTIONS);
+        r.cut_end(ACTIONS, rtl);
     } else if i.pinned {
-        ui.p.icon(g::PIN, r.cut_right(18.0), 12.0, c.accent);
+        ui.p.icon(g::PIN, r.cut_end(18.0, rtl), 12.0, c.accent);
     }
     ui.text(&title(i), rect(r.x, r.y + 8.0, r.w, 20.0), 13.0, if matches!(i.kind, StashKind::Text(_)) { 400 } else { 600 }, c.text);
     let sub = [ago(st, i.at), about(i)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
@@ -195,7 +202,13 @@ fn cell(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
     let when = ago(st, i.at);
     let w = ui.p.measure(&when, 11.0, 400) + 3.0;
     let mut line = line.inset(4.0, 0.0);
-    ui.right(&when, line.cut_right(w), 11.0, 400, c.faint);
+    let rtl = ui.rtl();
+    let wr = line.cut_end(w, rtl);
+    if rtl {
+        ui.text(&when, wr, 11.0, 400, c.faint);
+    } else {
+        ui.right(&when, wr, 11.0, 400, c.faint);
+    }
     ui.text(&title(i), line, 11.5, 400, c.dim);
 }
 
@@ -269,7 +282,7 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
 
 /// A closer look at what is selected, and all that can be done with it.
 fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     ui.card(a);
     let mut a = a.inset(12.0, 12.0);
     let mut row = a.cut_bottom(36.0);
@@ -283,9 +296,9 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     more.push(if i.pinned { (g::UNPIN, tr("Unpin"), Act::StashPin(i.id)) } else { (g::PIN, tr("Keep"), Act::StashPin(i.id)) });
     more.push((g::DELETE, tr("Delete"), Act::StashDelete(i.id)));
     for (glyph, label, act) in more.into_iter().rev() {
-        ui.icon_button(row.cut_right(36.0).center(34.0, 34.0), glyph, label, act).tip = Some(label.into());
+        ui.icon_button(row.cut_end(36.0, rtl).center(34.0, 34.0), glyph, label, act).tip = Some(label.into());
     }
-    row.cut_right(6.0);
+    row.cut_end(6.0, rtl);
     ui.button(row, None, tr("Paste"), Kind::Primary, Act::Paste(i.id));
     a.cut_bottom(10.0);
 
@@ -344,13 +357,14 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
             }
         },
         StashKind::Files(f) if f.len() > 1 => {
+            let rtl = ui.rtl();
             for f in f {
                 if a.h < 30.0 {
                     break;
                 }
                 let mut r = a.cut_top(30.0);
-                ui.picture(&IconRef::File(f.clone()), r.cut_left(24.0).center(22.0, 22.0));
-                r.cut_left(9.0);
+                ui.picture(&IconRef::File(f.clone()), r.cut_start(24.0, rtl).center(22.0, 22.0));
+                r.cut_start(9.0, rtl);
                 ui.text(base(f), r, 12.5, 400, c.text);
             }
         }
@@ -399,16 +413,17 @@ pub fn shot(ui: &mut Ui) {
     // Light over it would only dull the picture.
     s.glow = None;
     let keep = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
+    let rtl = ui.rtl();
     for (glyph, label, act) in [
         (g::DELETE, tr("Delete"), Act::StashDelete(i.id)),
         (keep.0, keep.1, Act::StashPin(i.id)),
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
         (g::EDIT, tr("Draw on it"), Act::Edit(p.into())),
     ] {
-        ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
+        ui.icon_button(foot.cut_end(36.0, rtl).center(34.0, 34.0), glyph, label, act);
     }
-    foot.cut_left(8.0);
-    foot.cut_right(4.0);
+    foot.cut_start(8.0, rtl);
+    foot.cut_end(4.0, rtl);
     ui.text(tr("Drag it anywhere"), rect(foot.x, foot.y + 3.0, foot.w, 19.0), 13.0, 600, c.text);
     ui.text(&about(i), rect(foot.x, foot.y + 21.0, foot.w, 16.0), 11.5, 400, c.dim);
 }

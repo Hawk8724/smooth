@@ -92,12 +92,13 @@ pub fn draw(ui: &mut Ui, q: Quick) {
 }
 
 fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
+    let rtl = ui.rtl();
     let mut h = a.cut_top(36.0);
     a.cut_top(12.0);
-    ui.icon_button(h.cut_left(34.0).center(32.0, 32.0), g::BACK, tr("Back"), Act::Open(What::Quick(Quick::Main)));
-    h.cut_left(8.0);
+    ui.icon_button(h.cut_start(34.0, rtl).center(32.0, 32.0), ui.dir_icon(g::BACK, g::RIGHT), tr("Back"), Act::Open(What::Quick(Quick::Main)));
+    h.cut_start(8.0, rtl);
     if let Some((on, act)) = switch {
-        ui.toggle(h.cut_right(46.0), 0.0, 12.0, on, title, act);
+        ui.toggle(h.cut_end(46.0, rtl), 0.0, 12.0, on, title, act);
     }
     ui.text(title, h, 15.0, 600, ui.c.text);
 }
@@ -105,19 +106,20 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
 /// A wide tile: the left part switches, the arrow leads further.
 #[allow(clippy::too_many_arguments)]
 fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
-    let c = ui.c;
+    let (c, rtl) = (ui.c, ui.rtl());
     ui.p.fill(r, 17.0, if on { c.accent.alpha(0.24) } else { c.card });
     let s = ui.spot(r, &format!("{title}: {sub}"), 17.0, act);
     s.role = Role::Toggle(on);
     let mut a = r.inset(11.0, 0.0);
-    let i = a.cut_left(36.0).center(36.0, 36.0);
+    let i = a.cut_start(36.0, rtl).center(36.0, 36.0);
     ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
     ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
-    a.cut_left(10.0);
+    a.cut_start(10.0, rtl);
     if let Some(m) = more {
-        let b = a.cut_right(22.0);
-        ui.p.icon(g::RIGHT, b, 11.0, c.dim);
-        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), 17.0, m);
+        let b = a.cut_end(22.0, rtl);
+        ui.p.icon(ui.dir_icon(g::RIGHT, g::LEFT), b, 11.0, c.dim);
+        let hit = if rtl { rect(r.x, r.y, b.right() + 6.0 - r.x, r.h) } else { rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h) };
+        ui.spot(hit, &format!("{title}: {}", tr("more")), 17.0, m);
     }
     ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), 13.0, 600, c.text);
     ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), 11.5, 400, c.dim);
@@ -144,9 +146,9 @@ pub fn mode_name(m: Mode) -> &'static str {
 }
 
 fn main(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let n = &st.net;
-    let row = a.cut_top(62.0).columns(2, 8.0);
+    let row = a.cut_top(62.0).columns_dir(2, 8.0, rtl);
     let name = if n.name.is_empty() { tr("Not connected") } else { &n.name };
     match n.wifi {
         Some(on) if n.wireless || n.name.is_empty() => {
@@ -172,7 +174,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     };
     wide(ui, row[1], g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
     a.cut_top(8.0);
-    let row = a.cut_top(62.0).columns(2, 8.0);
+    let row = a.cut_top(62.0).columns_dir(2, 8.0, rtl);
     let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
     wide(
         ui,
@@ -193,8 +195,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
         a.cut_top(10.0);
     }
     let mut volume = a.cut_top(38.0);
-    let button = volume.cut_right(38.0);
-    volume.cut_right(6.0);
+    let button = volume.cut_end(38.0, rtl);
+    volume.cut_end(6.0, rtl);
     ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
     a.cut_top(10.0);
 
@@ -217,27 +219,27 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
         let label = tr("Pin icons");
         let width = ui.p.measure(label, 13.0, 600) + 40.0;
-        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
+        ui.button(heading.cut_end(width, rtl), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
         ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
         for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
+            for (i, r) in row.iter().zip(a.cut_top(42.0).columns_dir(TRAY_COLS, 0.0, rtl)) {
                 tray_icon(ui, *i, r.center(38.0, 38.0));
             }
         }
         a.cut_top(8.0);
     }
     let mut foot = a.cut_top(36.0);
-    ui.icon_button(foot.cut_right(36.0), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
-    ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
-    ui.icon_button(foot.cut_right(36.0), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
+    ui.icon_button(foot.cut_end(36.0, rtl), g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
+    ui.icon_button(foot.cut_end(36.0, rtl), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
+    ui.icon_button(foot.cut_end(36.0, rtl), g::LOCK, tr("Lock"), Act::Session(Session::Lock));
     if let Some(b) = &st.battery {
-        ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
-        foot.cut_left(6.0);
+        ui.p.icon(battery_glyph(b), foot.cut_start(24.0, rtl), 18.0, c.text);
+        foot.cut_start(6.0, rtl);
         let left = b.minutes.map(|m| format!(" · {}", smooth_core::i18n::span(m as i64 * 60))).unwrap_or_default();
         ui.text(&(smooth_core::i18n::percent(b.percent) + &left), foot, 12.5, 400, c.dim);
     } else if let Some(m) = st.in_use.microphone.first() {
-        ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
-        foot.cut_left(6.0);
+        ui.p.icon(g::MIC, foot.cut_start(20.0, rtl), 14.0, c.warn);
+        foot.cut_start(6.0, rtl);
         ui.text(&tr("{} is listening").replace("{}", &st.app_name(m)), foot, 12.5, 400, c.dim);
     }
 }
@@ -259,8 +261,9 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
         (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
     ];
     let mut it = tiles.into_iter();
+    let rtl = ui.rtl();
     for _ in 0..2 {
-        for r in a.cut_top(66.0).columns(4, 8.0) {
+        for r in a.cut_top(66.0).columns_dir(4, 8.0, rtl) {
             if let Some((gl, l, on, act)) = it.next() {
                 small(ui, r, gl, l, on, act);
             }
@@ -275,8 +278,8 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
     head(ui, &mut a, "Wi-Fi", st.net.wifi.map(|on| (on, Act::Wifi(!on))));
     let mut foot = a.cut_bottom(36.0);
     if on {
-        let refresh = foot.cut_left(132.0);
-        foot.cut_left(8.0);
+        let refresh = foot.cut_start(132.0, ui.rtl());
+        foot.cut_start(8.0, ui.rtl());
         if st.net.scanning {
             ui.button(refresh, None, tr("Refreshing…"), Kind::Quiet, Act::None).glow = None;
         } else {
@@ -322,10 +325,11 @@ fn power(ui: &mut Ui, mut a: Rect) {
         a.cut_top(12.0);
         ui.card(r);
         r = r.inset(16.0, 0.0);
-        let ring = r.cut_left(44.0);
+        let rtl = ui.rtl();
+        let ring = r.cut_start(44.0, rtl);
         let col = if b.percent <= 15 && !b.plugged { c.bad } else { c.good };
         ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, b.percent as f32 / 100.0, col, c.track);
-        r.cut_left(12.0);
+        r.cut_start(12.0, rtl);
         ui.text(&smooth_core::i18n::percent(b.percent), rect(r.x, r.cy() - 21.0, r.w, 22.0), 17.0, 600, c.text);
         let sub = if b.charging {
             tr("Charging").to_string()
@@ -352,18 +356,18 @@ fn power(ui: &mut Ui, mut a: Rect) {
 }
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
-    let c = ui.c;
+    let (c, rtl) = (ui.c, ui.rtl());
     ui.p.fill(r, 12.0, if on { c.accent.alpha(0.22) } else { c.card });
     let mut a = r.inset(14.0, 0.0);
     if on {
-        ui.p.icon(g::CHECK, a.cut_right(20.0), 13.0, c.accent);
+        ui.p.icon(g::CHECK, a.cut_end(20.0, rtl), 13.0, c.accent);
     }
     ui.text(label, a, 13.0, if on { 600 } else { 400 }, c.text);
     ui.spot(r, label, 12.0, act).role = Role::Radio(on);
 }
 
 pub fn body(ui: &mut Ui, q: Quick) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let mut a = ui.p.area();
     match q {
         Quick::Tray => {
@@ -375,9 +379,9 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.p.fill(r, 13.0, c.card);
                 ui.toggle(r, 12.0, 13.0, on, &label, toggle_pin(key));
                 let mut row = r.inset(12.0, 0.0);
-                ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(22.0).center(16.0, 16.0));
-                row.cut_left(10.0);
-                row.cut_right(54.0);
+                ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_start(22.0, rtl).center(16.0, 16.0));
+                row.cut_start(10.0, rtl);
+                row.cut_end(54.0, rtl);
                 ui.text(&label, row, 13.0, 500, c.text);
             }
         }
@@ -387,10 +391,10 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let ask = w.secure && !w.known;
                 ui.spot(r, &w.ssid, 12.0, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) }).role = Role::Radio(w.connected);
                 let mut r = r.inset(12.0, 0.0);
-                ui.p.icon(g::WIFI[(w.signal as usize / 25).clamp(1, 4)], r.cut_left(20.0), 16.0, if w.connected { c.accent } else { c.text });
-                r.cut_left(12.0);
+                ui.p.icon(g::WIFI[(w.signal as usize / 25).clamp(1, 4)], r.cut_start(20.0, rtl), 16.0, if w.connected { c.accent } else { c.text });
+                r.cut_start(12.0, rtl);
                 if w.secure {
-                    ui.p.icon(g::LOCK, r.cut_right(18.0), 11.0, c.faint);
+                    ui.p.icon(g::LOCK, r.cut_end(18.0, rtl), 11.0, c.faint);
                 }
                 if w.connected {
                     ui.text(&w.ssid, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
@@ -403,8 +407,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 }
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
                     let mut f = a.cut_top(46.0).inset(0.0, 4.0);
-                    ui.button(f.cut_right(90.0), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
-                    f.cut_right(8.0);
+                    ui.button(f.cut_end(90.0, rtl), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
+                    f.cut_end(8.0, rtl);
                     ui.field(f, Field::WifiPassword, tr("Password"), Some(g::KEY), 13.0);
                 }
             }
@@ -412,10 +416,16 @@ pub fn body(ui: &mut Ui, q: Quick) {
         Quick::Bluetooth => {
             for d in &st.net.devices {
                 let mut r = a.cut_top(48.0).inset(12.0, 2.0);
-                ui.p.icon(g::BLUETOOTH, r.cut_left(20.0), 15.0, if d.connected { c.accent } else { c.dim });
-                r.cut_left(12.0);
+                ui.p.icon(g::BLUETOOTH, r.cut_start(20.0, rtl), 15.0, if d.connected { c.accent } else { c.dim });
+                r.cut_start(12.0, rtl);
                 if let Some(b) = d.battery {
-                    ui.right(&smooth_core::i18n::percent(b), r.cut_right(44.0), 12.5, 600, c.dim);
+                    let br = r.cut_end(44.0, rtl);
+                    let pct = smooth_core::i18n::percent(b);
+                    if rtl {
+                        ui.text(&pct, br, 12.5, 600, c.dim);
+                    } else {
+                        ui.right(&pct, br, 12.5, 600, c.dim);
+                    }
                 }
                 ui.text(&d.name, rect(r.x, r.y + 4.0, r.w, 20.0), 13.0, 600, c.text);
                 ui.text(if d.connected { tr("Connected") } else { tr("Paired") }, rect(r.x, r.y + 22.0, r.w, 16.0), 11.5, 400, c.dim);
@@ -442,30 +452,38 @@ fn session_height(st: &State) -> f32 {
 }
 
 fn sessions(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     if st.sound.sessions.is_empty() {
         ui.text(tr("Nothing is playing"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.faint);
     }
     for s in &st.sound.sessions {
         let mut r = a.cut_top(56.0).inset(4.0, 2.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
-        let i = r.cut_left(32.0).center(30.0, 30.0);
+        let i = r.cut_start(32.0, rtl).center(30.0, 30.0);
         if s.exe.is_empty() {
             ui.p.icon(g::SPEAKER, i, 18.0, c.dim);
         } else {
             ui.picture(&IconRef::App(s.exe.clone()), i);
         }
         ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), 9.0, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
-        r.cut_left(12.0);
+        r.cut_start(12.0, rtl);
         let mut top = r.cut_top(24.0);
-        ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), 11.5, 400, c.dim);
+        let vr = top.cut_end(64.0, rtl);
+        let vlabel = if s.muted { tr("Muted").to_string() } else { percent(s.volume) };
+        if rtl {
+            ui.text(&vlabel, vr, 11.5, 400, c.dim);
+        } else {
+            ui.right(&vlabel, vr, 11.5, 400, c.dim);
+        }
         ui.text(&name, top, 12.5, 600, c.text);
         let line = r.cut_top(18.0);
         let v = if s.muted { 0.0 } else { s.volume };
         let b = rect(line.x, line.cy() - 3.0, line.w, 6.0);
+        let fw = (b.w * v).max(6.0);
         ui.p.fill(b, 3.0, c.track);
-        ui.p.fill(rect(b.x, b.y, (b.w * v).max(6.0), 6.0), 3.0, c.accent);
-        ui.p.circle(b.x + 6.0 + (b.w - 12.0) * v, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
+        ui.p.fill(rect(if rtl { b.right() - fw } else { b.x }, b.y, fw, 6.0), 3.0, c.accent);
+        let knob_x = if rtl { b.right() - 6.0 - (b.w - 12.0) * v } else { b.x + 6.0 + (b.w - 12.0) * v };
+        ui.p.circle(knob_x, b.cy(), 7.0, c.accent.mix(c.text, 0.35));
         let s = ui.spot(line, &name, 0.0, Act::Slide(Slide::App(s.exe.clone())));
         s.role = Role::Slider;
         s.glow = None;
