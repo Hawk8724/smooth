@@ -20,8 +20,86 @@ pub fn fold(c: char) -> char {
     }
 }
 
+/// Map wrong-keyboard-layout input between Persian (ISIRI 2901) and English (QWERTY).
+pub fn swap_fa_en(q: &str) -> Option<String> {
+    let mut changed = false;
+    let out: String = q
+        .chars()
+        .map(|c| {
+            let mapped = match c {
+                'ض' => 'q',
+                'ص' => 'w',
+                'ث' => 'e',
+                'ق' => 'r',
+                'ف' => 't',
+                'غ' => 'y',
+                'ع' => 'u',
+                'ه' => 'i',
+                'خ' => 'o',
+                'ح' => 'p',
+                'ج' => '[',
+                'چ' => ']',
+                'ش' => 'a',
+                'س' => 's',
+                'ی' | 'ي' => 'd',
+                'ب' => 'f',
+                'ل' => 'g',
+                'ا' | 'آ' => 'h',
+                'ت' => 'j',
+                'ن' => 'k',
+                'م' => 'l',
+                'ک' | 'ك' => ';',
+                'گ' => '\'',
+                'ظ' => 'z',
+                'ط' => 'x',
+                'ز' => 'c',
+                'ر' => 'v',
+                'ذ' => 'b',
+                'د' => 'n',
+                'پ' => 'm',
+                'و' => ',',
+                'q' | 'Q' => 'ض',
+                'w' | 'W' => 'ص',
+                'e' | 'E' => 'ث',
+                'r' | 'R' => 'ق',
+                't' | 'T' => 'ف',
+                'y' | 'Y' => 'غ',
+                'u' | 'U' => 'ع',
+                'i' | 'I' => 'ه',
+                'o' | 'O' => 'خ',
+                'p' | 'P' => 'ح',
+                'a' | 'A' => 'ش',
+                's' | 'S' => 'س',
+                'd' | 'D' => 'ی',
+                'f' | 'F' => 'ب',
+                'g' | 'G' => 'ل',
+                'h' | 'H' => 'ا',
+                'j' | 'J' => 'ت',
+                'k' | 'K' => 'ن',
+                'l' | 'L' => 'م',
+                'z' | 'Z' => 'ظ',
+                'x' | 'X' => 'ط',
+                'c' | 'C' => 'ز',
+                'v' | 'V' => 'ر',
+                'b' | 'B' => 'ذ',
+                'n' | 'N' => 'د',
+                'm' | 'M' => 'پ',
+                _ => c,
+            };
+            if mapped != c {
+                changed = true;
+            }
+            mapped
+        })
+        .collect();
+    changed.then_some(out)
+}
+
 /// Higher is better; `None` when `query` does not match. Every query word must match somewhere.
 pub fn score(query: &str, name: &str) -> Option<i32> {
+    score_raw(query, name).or_else(|| swap_fa_en(query).and_then(|alt| score_raw(&alt, name).map(|s| s - 20)))
+}
+fn score_raw(query: &str, name: &str) -> Option<i32> {
     let name: Vec<char> = name.chars().collect();
     let low: Vec<char> = name.iter().map(|&c| fold(c)).collect();
     let start = |i: usize| i == 0 || !low[i - 1].is_alphanumeric() || (name[i].is_uppercase() && name[i - 1].is_lowercase()) || (low[i].is_ascii_digit() && !low[i - 1].is_ascii_digit());
@@ -162,5 +240,12 @@ mod tests {
         }
         assert_eq!(shortcut("yt lo fi").unwrap().1, "https://www.youtube.com/results?search_query=lo%20fi");
         assert_eq!(encode("zażółć"), "za%C5%BC%C3%B3%C5%82%C4%87");
+    }
+    #[test]
+    fn wrong_keyboard_layout_fa_en() {
+        assert!(score("زاقخپث", "Google Chrome").is_some());
+        assert!(score("فثقپهدشم", "Terminal").is_some());
+        assert!(score("سثففهدلس", "Settings").is_some());
+        assert!(score("Terminal", "Terminal") > score("فثقپهدشم", "Terminal"));
     }
 }

@@ -201,6 +201,16 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
         Ui { p, st, c: st.pal, out: Out::default(), ctx }
     }
+    pub fn rtl(&self) -> bool {
+        smooth_core::i18n::is_rtl()
+    }
+    pub fn dir_icon(&self, ltr: char, rtl: char) -> char {
+        if self.rtl() {
+            rtl
+        } else {
+            ltr
+        }
+    }
     pub fn style(size: f32, weight: u16, color: Color, align: Align) -> TextStyle {
         TextStyle { size, weight, align, color, wrap: false }
     }
@@ -257,8 +267,8 @@ impl<'a, 'p> Ui<'a, 'p> {
             Some(gl) => {
                 let w = self.p.measure(label, 13.0, 600) + 22.0;
                 let mut row = r.center(w.min(r.w - 12.0), r.h);
-                self.p.icon(gl, row.cut_left(16.0), 14.0, fg);
-                row.cut_left(6.0);
+                self.p.icon(gl, row.cut_start(16.0, self.rtl()), 14.0, fg);
+                row.cut_start(6.0, self.rtl());
                 self.text(label, row, 13.0, 600, fg);
             }
             None => self.center(label, r.inset(8.0, 0.0), 13.0, 600, fg),
@@ -271,20 +281,23 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.spot(r, label, radius, act).role = Role::Toggle(on);
     }
     fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
-        let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
+        let rtl = self.rtl();
+        let t = rect(if rtl { r.x + pad } else { r.right() - pad - 42.0 }, r.cy() - 12.0, 42.0, 24.0);
         self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
     /// A thick slider with an icon inside.
     pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
+        let rtl = self.rtl();
         let v = value.clamp(0.0, 1.0);
         let q = r.h / 2.0;
         self.p.fill(r, q, self.c.track);
-        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
+        let fw = (r.h + (r.w - r.h) * v).max(r.h);
+        let fill = rect(if rtl { r.right() - fw } else { r.x }, r.y, fw, r.h);
         self.p.fill(fill, q, self.c.accent);
         if let Some(gl) = glyph {
-            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
+            self.p.icon(gl, rect(if rtl { r.right() - r.h } else { r.x }, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
         }
         let s = self.spot(r, label, q, Act::Slide(slide));
         s.role = Role::Slider;
@@ -293,7 +306,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
         self.p.fill(r, 12.0, self.c.well);
-        let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
+        let cells = r.inset(3.0, 3.0).columns_dir(items.len(), 3.0, self.rtl());
         for ((label, on, act), cell) in items.iter().zip(cells) {
             if *on {
                 self.p.fill(cell, 9.5, self.c.raised);
@@ -304,12 +317,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
+        let rtl = self.rtl();
         let on = self.st.field == Some(f);
         self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
-            self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
-            a.cut_left(8.0);
+            self.p.icon(gl, a.cut_start(18.0, rtl), 15.0, self.c.dim);
+            a.cut_start(8.0, rtl);
         }
         let s = self.spot(r, placeholder, 14.0, Act::Field(f));
         s.role = Role::Field;
@@ -326,6 +340,39 @@ impl<'a, 'p> Ui<'a, 'p> {
         let shown = mask(if on { t.display_text() } else { t.text.clone() });
         if shown.is_empty() {
             self.text(placeholder, a, size, 400, self.c.faint);
+        }
+        let rtl = self.rtl();
+        if rtl {
+            let layout_w = self.p.measure(&shown, size, 400).max(a.w);
+            let x = |at: usize| self.p.shared().caret_x(&shown, size, 400, layout_w, at);
+            let caret = x(if on { t.display_caret() } else { t.caret });
+            let preedit = on.then(|| t.preedit_range()).flatten().map(|(l, r)| (x(l), x(r)));
+            let marked = if preedit.is_some() {
+                None
+            } else {
+                let m = t.selection();
+                (m.0 != m.1).then(|| (x(m.0), x(m.1)))
+            };
+            let box_x = if layout_w > a.w { (a.x + a.w - layout_w).max(a.x - caret + 4.0).min(a.x) } else { a.x };
+            self.out.edits.push((f, rect(box_x, a.y, layout_w, a.h), size));
+            self.p.clip(a.inset(-1.0, 0.0));
+            if let Some((l, r)) = marked.filter(|_| on) {
+                let (x0, x1) = (l.min(r), l.max(r));
+                self.p.fill(rect(box_x + x0, a.cy() - size * 0.75, (x1 - x0).max(2.0), size * 1.5), 4.0, self.c.accent.alpha(0.35));
+            }
+            if !shown.is_empty() {
+                self.text(&shown, rect(box_x, a.y, layout_w, a.h), size, 400, self.c.text);
+            }
+            if let Some((l, r)) = preedit {
+                let (x0, x1) = (l.min(r), l.max(r));
+                let y = a.cy() + size * 0.65;
+                self.p.fill(rect(box_x + x0, y, (x1 - x0).max(2.0), 1.5), 0.75, self.c.accent.alpha(0.85));
+            }
+            self.p.unclip();
+            if on {
+                self.out.caret = Some(rect(box_x + caret, a.cy() - size * 0.7, 1.6, size * 1.4));
+            }
+            return;
         }
         let x = |at: usize| {
             let prefix: String = shown.chars().take(at).collect();
@@ -380,7 +427,8 @@ impl<'a, 'p> Ui<'a, 'p> {
                 self.p.image(&b, r, if round { r.h / 2.0 } else { r.h * 0.26 }, 1.0);
                 if !n.aumid.is_empty() {
                     let s = (r.h * 0.5).round();
-                    self.picture(&app, rect(r.right() - s + 3.0, r.bottom() - s + 3.0, s, s));
+                    let bx = if self.rtl() { r.x - 3.0 } else { r.right() - s + 3.0 };
+                    self.picture(&app, rect(bx, r.bottom() - s + 3.0, s, s));
                 }
             }
             None => self.picture(&app, r),
@@ -426,5 +474,5 @@ pub fn bytes(n: u64) -> String {
         _ => (n / 1024.0, "KB"),
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {}", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, smooth_core::i18n::tr(u))
+    smooth_core::i18n::digits(&format!("{} {}", if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s }, smooth_core::i18n::tr(u)))
 }

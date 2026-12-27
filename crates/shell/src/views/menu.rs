@@ -72,11 +72,22 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend(run.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
             v.push(None);
             v.extend(pins.into_iter().map(|(glyph, label, act)| i(glyph, label, act)));
+            if let Some(fid) = &st.start_folder {
+                v.push(i(g::CLOSE, tr("Remove from folder"), Act::FolderRemoveApp(fid.clone(), id.clone())));
+            } else {
+                for f in super::start::folders(st).into_iter().filter(|f| !f.apps.contains(id)).take(4) {
+                    v.push(i(g::FOLDER, &tr("Add to {}").replace("{}", &f.name), Act::FolderAddApp(f.id, id.clone())));
+                }
+                v.push(i(g::ADD, tr("New folder"), Act::FolderCreate));
+            }
             if !gone.is_empty() {
                 v.push(None);
                 v.extend(gone.into_iter().map(|(glyph, label, act)| bad(glyph, label, act)));
             }
             v
+        }
+        Menu::Folder(fid) => {
+            vec![i(g::FOLDER, tr("Open"), Act::FolderOpen(Some(fid.clone()))), None, bad(g::DELETE, tr("Delete"), Act::FolderDelete(fid.clone()))]
         }
         Menu::Uninstall(id) => {
             // The question comes first, right under the pointer, so a second click hits nothing.
@@ -167,7 +178,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {
-    let c = ui.c;
+    let (c, rtl) = (ui.c, ui.rtl());
     let mut a = ui.p.area().inset(7.0, 7.0);
     for i in items(ui.st, ui.ctx.monitor, m) {
         let Some(i) = i else {
@@ -183,11 +194,11 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.spot(r, &i.label, 11.0, i.act);
         let mut q = r.inset(11.0, 0.0);
         let col = if i.bad { c.bad } else { c.text };
-        let place = q.cut_left(16.0);
+        let place = q.cut_start(16.0, rtl);
         if i.glyph != NONE {
             ui.p.icon(i.glyph, place, 14.0, if i.bad { c.bad } else { c.dim });
         }
-        q.cut_left(12.0);
+        q.cut_start(12.0, rtl);
         ui.text(&i.label, q, 13.0, 400, col);
     }
 }

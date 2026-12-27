@@ -63,12 +63,51 @@ impl Rect {
         self.w -= w;
         rect(self.x + self.w, self.y, w, self.h)
     }
+    pub fn cut_start(&mut self, w: f32, rtl: bool) -> Rect {
+        if rtl {
+            self.cut_right(w)
+        } else {
+            self.cut_left(w)
+        }
+    }
+    pub fn cut_end(&mut self, w: f32, rtl: bool) -> Rect {
+        if rtl {
+            self.cut_left(w)
+        } else {
+            self.cut_right(w)
+        }
+    }
     /// `n` equal columns with `gap` between them.
     pub fn columns(&self, n: usize, gap: f32) -> Vec<Rect> {
         let w = (self.w - gap * (n as f32 - 1.0)) / n as f32;
         (0..n).map(|i| rect(self.x + i as f32 * (w + gap), self.y, w, self.h)).collect()
     }
+    pub fn columns_dir(&self, n: usize, gap: f32, rtl: bool) -> Vec<Rect> {
+        let mut c = self.columns(n, gap);
+        if rtl {
+            c.reverse();
+        }
+        c
+    }
     pub fn center(&self, w: f32, h: f32) -> Rect {
         rect(self.cx() - w / 2.0, self.cy() - h / 2.0, w, h)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn directional_cuts_and_columns() {
+        let mut a = rect(0.0, 0.0, 100.0, 20.0);
+        let mut b = a;
+        assert_eq!(a.cut_start(20.0, false), rect(0.0, 0.0, 20.0, 20.0));
+        assert_eq!(b.cut_start(20.0, true), rect(80.0, 0.0, 20.0, 20.0));
+        assert_eq!(a.cut_end(10.0, false), rect(90.0, 0.0, 10.0, 20.0));
+        assert_eq!(b.cut_end(10.0, true), rect(0.0, 0.0, 10.0, 20.0));
+        let cols_ltr = rect(0.0, 0.0, 70.0, 10.0).columns_dir(3, 5.0, false);
+        let cols_rtl = rect(0.0, 0.0, 70.0, 10.0).columns_dir(3, 5.0, true);
+        assert_eq!(cols_ltr[0], cols_rtl[2]);
+        assert_eq!(cols_ltr[2], cols_rtl[0]);
     }
 }

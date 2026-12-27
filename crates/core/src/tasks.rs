@@ -299,3 +299,68 @@ mod tests {
         assert_eq!(match_app("", "", &[("a", "")]), None);
     }
 }
+
+/// Auto-group related apps into Start folders on first use.
+pub fn auto_folders(apps: &[(String, String)]) -> Vec<crate::config::StartFolder> {
+    const GROUPS: &[(&str, &str, &[&str])] = &[
+        ("browsers", "Browsers", &["chrome", "edge", "firefox", "brave", "opera", "vivaldi", "arc", "zen"]),
+        ("dev", "Development", &["code", "antigravity", "cursor", "visual studio", "terminal", "powershell", "git", "docker", "intellij", "pycharm", "postman", "warp"]),
+        ("media", "Media", &["spotify", "vlc", "paint", "photos", "photoshop", "figma", "blender", "obs", "audacity", "music"]),
+        ("social", "Social", &["telegram", "discord", "whatsapp", "slack", "teams", "zoom", "skype"]),
+        ("tools", "Tools", &["notepad", "calculator", "snipping", "word", "excel", "powerpoint", "outlook", "notion", "obsidian", "7-zip", "winrar", "explorer"]),
+    ];
+    let mut used = std::collections::HashSet::new();
+    let mut out = vec![];
+    for &(gid, label, keys) in GROUPS {
+        let mut matched = vec![];
+        for (id, name) in apps {
+            if used.contains(id.as_str()) {
+                continue;
+            }
+            let low_n = name.to_ascii_lowercase();
+            let low_i = id.to_ascii_lowercase();
+            if keys.iter().any(|k| low_n.contains(k) || low_i.contains(k)) {
+                matched.push(id.clone());
+            }
+        }
+        if matched.len() >= 2 {
+            for id in &matched {
+                used.insert(id.clone());
+            }
+            out.push(crate::config::StartFolder { id: gid.into(), name: crate::i18n::tr(label).into(), color: String::new(), apps: matched });
+        }
+    }
+    out
+}
+
+pub fn sort_folders(folders: &mut [crate::config::StartFolder], by_color: bool) {
+    if by_color {
+        folders.sort_by(|a, b| (a.color.is_empty(), a.color.as_str(), a.name.to_lowercase()).cmp(&(b.color.is_empty(), b.color.as_str(), b.name.to_lowercase())));
+    } else {
+        folders.sort_by_key(|a| a.name.to_lowercase());
+    }
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+    #[test]
+    fn groups_and_sorts_folders() {
+        let apps = [
+            ("chrome".into(), "Google Chrome".into()),
+            ("msedge".into(), "Microsoft Edge".into()),
+            ("code".into(), "Visual Studio Code".into()),
+            ("wt".into(), "Windows Terminal".into()),
+            ("solo".into(), "Solo App".into()),
+        ];
+        let mut f = auto_folders(&apps);
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].id, "browsers");
+        assert_eq!(f[1].id, "dev");
+        f[0].color = "#f472b6".into();
+        sort_folders(&mut f, false);
+        assert_eq!(f[0].id, "browsers");
+        sort_folders(&mut f, true);
+        assert_eq!(f[0].id, "browsers");
+    }
+}

@@ -2,8 +2,8 @@
 
 /// `comma`: the user writes decimals with one, so `1,500` is one and a half. Everybody else means fifteen hundred.
 pub fn eval(src: &str, comma: bool) -> Option<f64> {
-    let s = src.trim().trim_end_matches('=');
-    let s = if comma { s.to_string() } else { ungroup(s) };
+    let s = crate::i18n::normalize_digits(src.trim().trim_end_matches('=')).replace('\u{066B}', ".").replace('\u{066A}', "%");
+    let s = if comma { s } else { ungroup(&s) };
     let s = s.replace(',', ".").replace('×', "*").replace('÷', "/").replace(" of ", "*").replace(" z ", "*");
     if !s.chars().any(|c| c.is_ascii_digit()) && !s.contains("pi") {
         return None;
@@ -217,5 +217,6 @@ mod tests {
             assert_eq!(eval(s, false).map(show).unwrap_or_default(), point, "{s}");
             assert_eq!(eval(s, true).map(show).unwrap_or_default(), comma, "{s} where decimals have a comma");
         }
+        assert_eq!(eval("۱۲ + ۸", false), Some(20.0));
     }
 }

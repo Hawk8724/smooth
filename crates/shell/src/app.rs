@@ -61,6 +61,8 @@ pub enum Tick {
     Haul,
     /// Icons of what is being started hop again.
     Hop,
+    /// Start menu folders wobble while dragging.
+    Wobble,
     Switcher,
     Apps,
     Files,
@@ -547,6 +549,10 @@ impl App {
         match t {
             Tick::Minute => {
                 self.st.now = util::local_now();
+                let kbd = util::keyboard_layout();
+                if kbd != self.st.kbd {
+                    self.st.kbd = kbd;
+                }
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
@@ -624,6 +630,12 @@ impl App {
                 }
             }
             Tick::Hop => self.hop(),
+            Tick::Wobble => {
+                if self.st.start_drag.is_some() && self.st.look.animations {
+                    self.dirty |= topic::VIEW;
+                    self.after(Tick::Wobble, 25);
+                }
+            }
             Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
                 self.apps_at = None;
@@ -1178,6 +1190,7 @@ impl App {
         smooth_core::i18n::set_language(smooth_core::i18n::resolve(&cfg.general.language, sys.language));
         smooth_core::i18n::set_typed(&util::typed_languages());
         self.gfx.shared.set_locale(smooth_core::i18n::tag());
+        self.gfx.shared.set_rtl(smooth_core::i18n::is_rtl());
         let dark = match cfg.look.theme {
             Theme::Dark => true,
             Theme::Light => false,
@@ -1753,6 +1766,12 @@ impl App {
         let Some(p) = self.shown.panel.take() else { return };
         if p.what == What::Switcher {
             self.clear_switch();
+        }
+        if p.what == What::Start {
+            self.st.start_folder = None;
+            self.st.start_drag = None;
+            self.st.start_color_bar = false;
+            self.st.start_color_filter = None;
         }
         self.commit_field();
         self.set_field(None);

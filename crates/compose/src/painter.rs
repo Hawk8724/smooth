@@ -3,7 +3,7 @@
 use crate::gfx::Gfx;
 use smooth_shapes::color::Color;
 use smooth_shapes::{rect, Rect};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use windows::core::*;
@@ -41,8 +41,10 @@ pub struct Shared {
     dwrite: IDWriteFactory,
     formats: RefCell<HashMap<Key, IDWriteTextFormat>>,
     family: RefCell<(HSTRING, HSTRING)>,
+    custom_family: RefCell<String>,
     /// The language of the texts. It decides which typeface stands in for signs that the chosen one does not have.
     locale: RefCell<HSTRING>,
+    rtl: Cell<bool>,
     round: ID2D1StrokeStyle,
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
@@ -68,15 +70,37 @@ impl Shared {
                 cut: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
+                custom_family: RefCell::new(String::new()),
                 locale: Default::default(),
+                rtl: Cell::new(false),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
             })
         }
     }
+    fn apply_family(&self) {
+        let custom = self.custom_family.borrow();
+        let next = if !custom.is_empty() && self.has_family(&custom) {
+            (HSTRING::from(custom.as_str()), HSTRING::from(custom.as_str()))
+        } else {
+            let loc = self.locale.borrow().to_string_lossy();
+            if loc.to_ascii_lowercase().starts_with("fa") {
+                if self.has_family("Vazirmatn") {
+                    ("Vazirmatn".into(), "Vazirmatn".into())
+                } else if self.has_family("Vazir") {
+                    ("Vazir".into(), "Vazir".into())
+                } else {
+                    ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())
+                }
+            } else {
+                ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())
+            }
+        };
+        *self.family.borrow_mut() = next;
+    }
     /// Empty name: the system's own typeface.
     pub fn set_family(&self, name: &str) {
-        let sys = name.is_empty() || !self.has_family(name);
-        *self.family.borrow_mut() = if sys { ("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into()) } else { (name.into(), name.into()) };
+        *self.custom_family.borrow_mut() = name.to_string();
+        self.apply_family();
         self.formats.borrow_mut().clear();
         self.widths.borrow_mut().clear();
     }
@@ -88,9 +112,20 @@ impl Shared {
     pub fn set_locale(&self, tag: &str) {
         if *self.locale.borrow() != tag {
             *self.locale.borrow_mut() = tag.into();
+            self.apply_family();
             self.formats.borrow_mut().clear();
             self.widths.borrow_mut().clear();
         }
+    }
+    pub fn set_rtl(&self, rtl: bool) {
+        if self.rtl.get() != rtl {
+            self.rtl.set(rtl);
+            self.formats.borrow_mut().clear();
+            self.widths.borrow_mut().clear();
+        }
+    }
+    pub fn is_rtl(&self) -> bool {
+        self.rtl.get()
     }
     pub fn has_family(&self, name: &str) -> bool {
         unsafe {
@@ -114,6 +149,7 @@ impl Shared {
                 fam.0.clone()
             };
             let f = self.dwrite.CreateTextFormat(&name, None, DWRITE_FONT_WEIGHT(weight as i32), DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, &*self.locale.borrow())?;
+            f.SetReadingDirection(if !icon && self.rtl.get() { DWRITE_READING_DIRECTION_RIGHT_TO_LEFT } else { DWRITE_READING_DIRECTION_LEFT_TO_RIGHT })?;
             f.SetTextAlignment(match align {
                 Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
                 Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -155,11 +191,13 @@ impl Shared {
         }
         out
     }
-    /// Which character is at `x`.
-    pub fn char_at(&self, text: &str, size: f32, weight: u16, x: f32) -> usize {
+    /// Which character is at `x` inside a single-line box of `width`.
+    pub fn char_at_in(&self, text: &str, size: f32, weight: u16, width: f32, x: f32) -> usize {
         unsafe {
             let (mut trail, mut inside, mut m) = (BOOL(0), BOOL(0), DWRITE_HIT_TEST_METRICS::default());
-            let Ok(l) = self.layout(text, size, weight, None) else { return 0 };
+            let Ok(f) = self.format(size, weight, Align::Left, false, false) else { return 0 };
+            let Ok(l) = self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, width.max(1.0), 1e5) else { return 0 };
+            let _ = l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX });
             if l.HitTestPoint(x, 1.0, &mut trail, &mut inside, &mut m).is_err() {
                 return 0;
             }
@@ -172,6 +210,25 @@ impl Shared {
                 })
                 .count()
         }
+    }
+    /// X coordinate of character index `pos` inside a single-line box of `width`.
+    pub fn caret_x(&self, text: &str, size: f32, weight: u16, width: f32, pos: usize) -> f32 {
+        unsafe {
+            let Ok(f) = self.format(size, weight, Align::Left, false, false) else { return 0.0 };
+            let Ok(l) = self.dwrite.CreateTextLayout(&text.encode_utf16().collect::<Vec<_>>(), &f, width.max(1.0), 1e5) else { return 0.0 };
+            let _ = l.SetTypography(&self.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX });
+            let u16_pos: usize = text.chars().take(pos).map(char::len_utf16).sum();
+            let (mut px, mut py, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+            if l.HitTestTextPosition(u16_pos as u32, false, &mut px, &mut py, &mut m).is_ok() {
+                px
+            } else {
+                0.0
+            }
+        }
+    }
+    /// Which character is at `x`.
+    pub fn char_at(&self, text: &str, size: f32, weight: u16, x: f32) -> usize {
+        self.char_at_in(text, size, weight, 1e5, x)
     }
 }
 

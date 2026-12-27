@@ -87,6 +87,115 @@ impl App {
                 }
                 self.set(|c| c.bar.start_pins = Some(v));
             }
+            Act::FolderOpen(id) => {
+                self.commit_field();
+                self.st.start_folder = id.clone();
+                if let Some(fid) = &id {
+                    let name = crate::views::start::folders(&self.st).into_iter().find(|f| &f.id == fid).map(|f| f.name).unwrap_or_default();
+                    self.st.drafts.insert(Field::FolderName, TextBox::new(&name));
+                    self.set_field(Some(Field::FolderName));
+                } else {
+                    self.set_field(Some(Field::Search));
+                }
+                self.dirty |= topic::VIEW;
+            }
+            Act::FolderCreate => {
+                let mut list = crate::views::start::folders(&self.st);
+                let n = list.len() + 1;
+                let id = format!("folder-{}-{}", self.st.now, n);
+                let name = format!("{} {}", tr("Folder"), smooth_core::i18n::digits(&n.to_string()));
+                list.push(smooth_core::config::StartFolder { id: id.clone(), name: name.clone(), color: String::new(), apps: vec![] });
+                self.set(|c| c.bar.start_folders = Some(list));
+                self.st.start_folder = Some(id);
+                self.st.drafts.insert(Field::FolderName, TextBox::new(&name));
+                self.set_field(Some(Field::FolderName));
+                self.dirty |= topic::VIEW;
+            }
+            Act::FolderCreateWith(dst, src) => {
+                if dst != src {
+                    let mut list = crate::views::start::folders(&self.st);
+                    let n = list.len() + 1;
+                    let id = format!("folder-{}-{}", self.st.now, n);
+                    let name = format!("{} {}", tr("Folder"), smooth_core::i18n::digits(&n.to_string()));
+                    list.push(smooth_core::config::StartFolder { id: id.clone(), name: name.clone(), color: String::new(), apps: vec![dst, src] });
+                    self.set(|c| c.bar.start_folders = Some(list));
+                    self.st.start_folder = Some(id);
+                    self.st.drafts.insert(Field::FolderName, TextBox::new(&name));
+                    self.set_field(Some(Field::FolderName));
+                    self.dirty |= topic::VIEW;
+                }
+            }
+            Act::FolderDelete(fid) => {
+                let mut list = crate::views::start::folders(&self.st);
+                list.retain(|f| f.id != fid);
+                if self.st.start_folder.as_deref() == Some(&fid) {
+                    self.st.start_folder = None;
+                    self.set_field(Some(Field::Search));
+                }
+                self.set(|c| c.bar.start_folders = Some(list));
+            }
+            Act::FolderColor(fid, col) => {
+                let mut list = crate::views::start::folders(&self.st);
+                if let Some(f) = list.iter_mut().find(|f| f.id == fid) {
+                    f.color = col;
+                }
+                self.set(|c| c.bar.start_folders = Some(list));
+            }
+            Act::FolderAddApp(fid, app_id) => {
+                let mut list = crate::views::start::folders(&self.st);
+                if let Some(f) = list.iter_mut().find(|f| f.id == fid) {
+                    if !f.apps.contains(&app_id) {
+                        f.apps.push(app_id);
+                    }
+                }
+                self.set(|c| c.bar.start_folders = Some(list));
+            }
+            Act::FolderRemoveApp(fid, app_id) => {
+                let mut list = crate::views::start::folders(&self.st);
+                if let Some(f) = list.iter_mut().find(|f| f.id == fid) {
+                    f.apps.retain(|a| *a != app_id);
+                }
+                self.set(|c| c.bar.start_folders = Some(list));
+            }
+            Act::FolderMove(src, dst) => {
+                if src != dst {
+                    let mut list = crate::views::start::folders(&self.st);
+                    if let (Some(i), Some(j)) = (list.iter().position(|f| f.id == src), list.iter().position(|f| f.id == dst)) {
+                        let item = list.remove(i);
+                        list.insert(j, item);
+                        self.set(|c| c.bar.start_folders = Some(list));
+                    }
+                }
+            }
+            Act::FolderSort(by) => {
+                let mut list = crate::views::start::folders(&self.st);
+                smooth_core::tasks::sort_folders(&mut list, by == FolderSort::Color);
+                self.set(|c| c.bar.start_folders = Some(list));
+            }
+            Act::FolderColorBar => {
+                self.st.start_color_bar = !self.st.start_color_bar;
+                self.dirty |= topic::VIEW;
+            }
+            Act::FolderSortColor(col) => {
+                self.st.start_color_filter = col.clone();
+                let mut list = crate::views::start::folders(&self.st);
+                if let Some(target) = &col {
+                    list.sort_by_key(|f| (f.color != *target, f.color.is_empty(), f.color.clone(), f.name.to_lowercase()));
+                } else {
+                    smooth_core::tasks::sort_folders(&mut list, true);
+                }
+                self.set(|c| c.bar.start_folders = Some(list));
+                self.dirty |= topic::VIEW;
+            }
+            Act::NextKeyboard => {
+                util::next_keyboard_layout();
+                self.st.kbd = util::keyboard_layout();
+                self.dirty |= topic::CLOCK;
+            }
+            Act::RefreshLimits => {
+                jobs::clear_antigravity_cache();
+                jobs::limits(&self.link, &self.st.cfg.ai);
+            }
             Act::Uninstall(id) => {
                 self.expect();
                 self.close(false);
@@ -608,6 +717,7 @@ impl App {
                 }
             }
             Field::Name | Field::Font | Field::Github => self.set_field(None),
+            Field::FolderName => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -621,6 +731,17 @@ impl App {
                 // A pasted address of the profile is fine too.
                 let name = t.trim_end_matches('/').rsplit(['/', '@']).next().unwrap_or("").to_string();
                 self.set(|c| c.feeds.github = name)
+            }
+            Field::FolderName => {
+                if let Some(fid) = self.st.start_folder.clone() {
+                    if !t.is_empty() {
+                        let mut list = crate::views::start::folders(&self.st);
+                        if let Some(f) = list.iter_mut().find(|f| f.id == fid) {
+                            f.name = t;
+                        }
+                        self.set(|c| c.bar.start_folders = Some(list));
+                    }
+                }
             }
             _ => {}
         }

@@ -38,6 +38,7 @@ pub fn run(args: &[String]) -> Result<()> {
         smooth_core::i18n::set_language(args.iter().find(|a| smooth_core::i18n::find(a).is_some()).map_or("en", |a| a.as_str()));
         let gfx = Gfx::new()?;
         gfx.shared.set_locale(smooth_core::i18n::tag());
+        gfx.shared.set_rtl(smooth_core::i18n::is_rtl());
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());

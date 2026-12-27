@@ -41,12 +41,12 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
+    let (st, c, rtl) = (ui.st, ui.c, ui.rtl());
     let mut a = ui.p.area().inset(PAD, PAD);
     if !st.draft(Field::Filter).is_empty() {
         let mut f = a.cut_top(34.0);
         a.cut_top(6.0);
-        ui.p.icon(g::SEARCH, f.cut_left(28.0), 14.0, c.dim);
+        ui.p.icon(g::SEARCH, f.cut_start(28.0, rtl), 14.0, c.dim);
         ui.edit(f, Field::Filter, "", 14.0);
     }
     if st.switch.is_empty() {
@@ -67,10 +67,10 @@ pub fn draw(ui: &mut Ui) {
         s.role = Role::Radio(on);
         s.glow = None;
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
-        ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
-        t.cut_left(7.0);
+        ui.picture(&IconRef::App(id.clone()), t.cut_start(18.0, rtl).center(17.0, 17.0));
+        t.cut_start(7.0, rtl);
         if i < 9 {
-            ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
+            ui.center(&smooth_core::i18n::digits(&(i + 1).to_string()), t.cut_end(18.0, rtl), 11.0, 600, c.faint);
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);

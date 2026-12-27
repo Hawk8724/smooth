@@ -144,6 +144,18 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     }
 }
 
+/// Best matching installed app ID for an AI provider/maker name.
+pub fn ai_app_id(st: &State, maker: &str) -> Option<String> {
+    let low = maker.to_ascii_lowercase();
+    let alt = if low == "codex" { "chatgpt" } else { low.as_str() };
+    st.apps
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case(maker))
+        .or_else(|| st.apps.iter().find(|a| a.name.to_ascii_lowercase().contains(&low) || a.id.to_ascii_lowercase().contains(&low)))
+        .or_else(|| st.apps.iter().find(|a| a.name.to_ascii_lowercase().contains(alt) || a.id.to_ascii_lowercase().contains(alt)))
+        .map(|a| a.id.clone())
+}
+
 /// The AI accounts on the bar, each with the limit that stands for it.
 fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth_core::usage::Window)> {
     let seats = smooth_core::usage::seats(&st.cfg.ai, &st.accounts);
@@ -204,7 +216,7 @@ pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
 }
 pub fn degrees(st: &State, t: f32) -> String {
     let t = if st.cfg.weather.units == smooth_core::config::Units::Fahrenheit { t * 1.8 + 32.0 } else { t };
-    format!("{}°", t.round() as i32)
+    smooth_core::i18n::digits(&format!("{}°", t.round() as i32))
 }
 pub fn net_glyph(st: &State) -> char {
     let n = &st.net;
@@ -311,8 +323,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
+            if st.kbd_count > 1 && !st.kbd.is_empty() {
+                chunk(f, tr("Keyboard language"), st.kbd.clone(), Act::NextKeyboard, &mut |f| {
+                    f.sized(&st.kbd, "EN", 12.0, 600, c.dim);
+                });
+            }
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
+                let d_num = if smooth_core::i18n::is_jalali() { smooth_core::date::Jalali::from_date(day).d } else { day.d };
+                f.text(&smooth_core::i18n::digits(&format!("{} {}", weekday_short(day.weekday()), d_num)), 13.0, 400, c.dim);
                 f.gap(7.0);
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
             });
@@ -375,11 +393,25 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Ai => {
             let mut any = false;
             let cfg = &st.cfg.ai;
-            if cfg.detail == Detail::Rings && on_bar(st).next().is_some() {
+            let items: Vec<_> = on_bar(st).collect();
+            if cfg.detail == Detail::Rings && !items.is_empty() {
+                if items.len() == 1 {
+                    if let Some(app_id) = ai_app_id(st, &items[0].0.maker) {
+                        let v = items[0].1.used / 100.0;
+                        let shown = cfg.shown(v);
+                        f.x = (f.h - 28.0) / 2.0;
+                        f.add(28.0, |ui, r| {
+                            ui.picture(&IconRef::App(app_id), r.center(16.0, 16.0));
+                            ui.p.ring(r.cx(), r.cy(), 12.2, 2.2, shown, if v > 0.8 { load_color(&c, v) } else { c.accent }, load_track(&c, v));
+                        });
+                        f.x += (f.h - 28.0) / 2.0;
+                        return;
+                    }
+                }
                 // One small thing, quiet until a limit is nearly used up. The rest is a click away.
                 f.x = (f.h - 24.0) / 2.0;
                 f.add(24.0, |ui, r| {
-                    for (i, (_, w)) in on_bar(st).take(3).enumerate() {
+                    for (i, (_, w)) in items.iter().take(3).enumerate() {
                         let v = w.used / 100.0;
                         ui.p.ring(r.cx(), r.cy(), 10.6 - 3.7 * i as f32, 2.3, cfg.shown(v), if v > 0.8 { load_color(&c, v) } else { c.dim }, load_track(&c, v));
                     }
@@ -387,12 +419,21 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.x += (f.h - 24.0) / 2.0;
                 return;
             }
-            for (p, w) in on_bar(st) {
+            let single = items.len() == 1;
+            for (p, w) in items {
                 let v = w.used / 100.0;
                 let shown = cfg.shown(v);
                 f.gap(if any { 12.0 } else { 0.0 });
                 any = true;
-                f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                let app_id = single.then(|| ai_app_id(st, &p.maker)).flatten();
+                if let Some(id) = app_id {
+                    f.add(24.0, |ui, r| {
+                        ui.picture(&IconRef::App(id), r.center(14.0, 14.0));
+                        ui.p.ring(r.cx(), r.cy(), 10.5, 2.2, shown, load_color(&c, v), load_track(&c, v));
+                    });
+                } else {
+                    f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
+                }
                 f.gap(7.0);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, 12.5, 400, c.dim);
@@ -410,7 +451,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let today = st.github.iter().find(|d| d.0 == day).map_or(0, |d| d.2);
             f.icon(g::CODE, 14.0, c.dim);
             f.gap(8.0);
-            f.text(&today.to_string(), 13.0, 600, c.text);
+            f.text(&smooth_core::i18n::digits(&today.to_string()), 13.0, 600, c.text);
             f.gap(5.0);
             f.text(tr("today"), 12.5, 400, c.dim);
             f.gap(9.0);
@@ -627,7 +668,7 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
             });
             f.gap(10.0);
-            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 15.0, 600, c.text);
+            f.sized(&smooth_core::i18n::digits(&countdown(left.ceil() as i64)), &smooth_core::i18n::digits(&countdown(t.total)), 15.0, 600, c.text);
             f.gap(8.0);
             f.text(
                 if t.paused.is_some() {
@@ -726,7 +767,7 @@ fn pill(f: &mut Flow, st: &State) {
             let w = f.sh.measure(&title, 13.0, 600, None).0.min(210.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&title, r, 13.0, 600, c.text));
             f.gap(8.0);
-            f.text(&if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
+            f.text(&if min > 0 { tr("in {}").replace("{}", &smooth_core::i18n::digits(&format!("{min} {}", tr("min")))) } else { tr("now").to_string() }, 12.5, 400, c.dim);
             f.gap(18.0);
         }
     }
@@ -744,12 +785,12 @@ pub fn spaced(d: &str) -> String {
 /// A one-time code from a notification.
 pub fn code(ui: &mut Ui) {
     let Some(k) = &ui.st.code else { return };
-    let c = ui.c;
+    let (c, rtl) = (ui.c, ui.rtl());
     let mut a = ui.p.area().inset(22.0, 20.0);
     let mut head = a.cut_top(22.0);
-    ui.icon_button(head.cut_right(24.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.p.icon(g::KEY, head.cut_left(18.0), 14.0, c.dim);
-    head.cut_left(8.0);
+    ui.icon_button(head.cut_end(24.0, rtl), g::CLOSE, tr("Close"), Act::Close);
+    ui.p.icon(g::KEY, head.cut_start(18.0, rtl), 14.0, c.dim);
+    head.cut_start(8.0, rtl);
     ui.text(&tr("Code from {}").replace("{}", &k.from), head, 13.0, 400, c.dim);
     a.cut_top(16.0);
     let row = a.cut_top(60.0);
