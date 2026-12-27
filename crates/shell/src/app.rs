@@ -61,6 +61,8 @@ pub enum Tick {
     Haul,
     /// Icons of what is being started hop again.
     Hop,
+    /// Start menu folders wobble while dragging.
+    Wobble,
     Switcher,
     Apps,
     Files,
@@ -624,6 +626,12 @@ impl App {
                 }
             }
             Tick::Hop => self.hop(),
+            Tick::Wobble => {
+                if self.st.start_drag.is_some() && self.st.look.animations {
+                    self.dirty |= topic::VIEW;
+                    self.after(Tick::Wobble, 25);
+                }
+            }
             Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
                 self.apps_at = None;
@@ -1753,6 +1761,12 @@ impl App {
         let Some(p) = self.shown.panel.take() else { return };
         if p.what == What::Switcher {
             self.clear_switch();
+        }
+        if p.what == What::Start {
+            self.st.start_folder = None;
+            self.st.start_drag = None;
+            self.st.start_color_bar = false;
+            self.st.start_color_filter = None;
         }
         self.commit_field();
         self.set_field(None);

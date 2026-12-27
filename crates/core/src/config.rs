@@ -180,6 +180,16 @@ pub struct Look {
     pub album_colour: bool,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StartFolder {
+    pub id: String,
+    pub name: String,
+    /// Custom `#rrggbb`; empty follows theme accent.
+    pub color: String,
+    pub apps: Vec<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Bar {
@@ -204,6 +214,7 @@ pub struct Bar {
     pub hidden_apps: Vec<String>,
     pub icons: BTreeMap<String, String>,
     pub start_pins: Option<Vec<String>>,
+    pub start_folders: Option<Vec<StartFolder>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
 }
@@ -355,6 +366,7 @@ impl Default for Bar {
             hidden_apps: vec![],
             icons: BTreeMap::new(),
             start_pins: None,
+            start_folders: None,
             tray_pins: vec![],
         }
     }

@@ -618,6 +618,10 @@ impl Page {
         self.wave.is_some()
     }
 
+    pub fn body_point(&self, x: f32, y: f32) -> Option<(f32, f32)> {
+        self.body.as_ref().map(|b| (x - b.area.x, y - b.area.y + b.scroll))
+    }
+
     /// What is at a point of the page. Later spots lie on top of earlier ones.
     pub fn hit(&self, x: f32, y: f32) -> Option<Place> {
         if let Some(b) = self.body.as_ref().filter(|b| b.area.contains(x, y)) {

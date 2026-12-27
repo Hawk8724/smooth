@@ -38,6 +38,8 @@ pub enum Grab {
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
+    /// An app or folder being dragged inside Start.
+    StartDrag(DragItem),
     Island(Island),
     /// A window hanging on the pointer by its picture.
     Window,
@@ -138,6 +140,21 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
+                    (slot @ (Slot::Pop | Slot::Bar(Island::Pill)), Some(key)) if far > APP_DRAG && matches!(self.panel(), Some(What::Start)) => {
+                        let item = if let Some(id) = key.strip_prefix("app:") {
+                            DragItem::App(id.into())
+                        } else if let Some(id) = key.strip_prefix("folder:") {
+                            DragItem::Folder(id.into())
+                        } else {
+                            return;
+                        };
+                        let (slot, place) = (*slot, *place);
+                        self.hide_tip();
+                        self.squeeze(n, slot, false);
+                        self.feel(n, slot, place, None);
+                        self.grab = Grab::StartDrag(item.clone());
+                        self.drag_start_item(n, item, x, y);
+                    }
                     (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
@@ -172,6 +189,10 @@ impl App {
                 self.place_caret(n, slot, f, x, true);
             }
             Grab::App(..) => self.drag_app(n, x),
+            Grab::StartDrag(item) => {
+                let item = item.clone();
+                self.drag_start_item(n, item, x, y);
+            }
             Grab::Island(i) => {
                 let i = *i;
                 self.drag_island(n, i, x);
@@ -475,6 +496,7 @@ impl App {
             }
             Grab::Slide(s, ..) => self.slide_end(&s),
             Grab::App(id, _) => self.drop_app(n, &id),
+            Grab::StartDrag(item) => self.drop_start_item(n, item, x, y),
             Grab::Island(..) => {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
@@ -502,6 +524,11 @@ impl App {
                 if let Some(n) = self.index(win) {
                     self.drop_app(n, &id);
                 }
+            }
+            Grab::StartDrag(_) => {
+                self.st.start_drag = None;
+                self.cancel(Tick::Wobble);
+                self.dirty |= topic::VIEW;
             }
             Grab::Island(..) => {
                 self.shown.held = None;
@@ -558,6 +585,49 @@ impl App {
         if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
             let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
         }
+    }
+
+    fn drag_start_item(&mut self, n: usize, kind: DragItem, x: f32, y: f32) {
+        let drag_tag = self.screens.get(n).and_then(|sc| sc.hit(&self.st, x, y)).and_then(|(slot, place)| self.screens[n].spot(slot, place?)).and_then(|(sp, _)| sp.drag.as_deref());
+        let hovered = drag_tag.and_then(|d| {
+            if let Some(fid) = d.strip_prefix("folder:") {
+                Some(DragItem::Folder(fid.to_string()))
+            } else if let Some(aid) = d.strip_prefix("app:") {
+                matches!(&kind, DragItem::App(src) if src != aid).then(|| DragItem::App(aid.to_string()))
+            } else {
+                None
+            }
+        });
+        let pos = self
+            .screens
+            .get(n)
+            .and_then(|sc| [Slot::Pop, Slot::Bar(Island::Pill)].into_iter().find_map(|sl| sc.surface(sl).filter(|s| matches!(s.what, What::Start))))
+            .and_then(|s| s.page.body_point(x - s.rect.x, y - s.rect.y));
+        let started = self.st.start_drag.as_ref().map_or_else(Instant::now, |d| d.started);
+        self.st.start_drag = Some(StartDrag { kind, hovered, started, pos });
+        if self.st.look.animations && !self.waiting(Tick::Wobble) {
+            self.after(Tick::Wobble, 25);
+        }
+        self.dirty |= topic::VIEW;
+    }
+    fn drop_start_item(&mut self, n: usize, item: DragItem, x: f32, y: f32) {
+        self.st.start_drag = None;
+        self.cancel(Tick::Wobble);
+        self.dirty |= topic::VIEW;
+        let target = self
+            .screens
+            .get(n)
+            .and_then(|sc| sc.hit(&self.st, x, y))
+            .and_then(|(slot, place)| self.screens[n].spot(slot, place?))
+            .and_then(|(sp, _)| sp.drag.as_deref())
+            .and_then(|d| d.strip_prefix("folder:").map(|fid| DragItem::Folder(fid.to_string())).or_else(|| d.strip_prefix("app:").map(|aid| DragItem::App(aid.to_string()))));
+        let act = match (item, target) {
+            (DragItem::App(id), Some(DragItem::Folder(fid))) => Act::FolderAddApp(fid, id),
+            (DragItem::App(src), Some(DragItem::App(dst))) if src != dst => Act::FolderCreateWith(dst, src),
+            (DragItem::Folder(src), Some(DragItem::Folder(dst))) if src != dst => Act::FolderMove(src, dst),
+            _ => return,
+        };
+        self.act(act, At { monitor: self.screens[n].m.id, slot: Slot::Bar(Island::Pill), from: Rect::default(), x, y });
     }
 
     fn drag_app(&mut self, n: usize, x: f32) {

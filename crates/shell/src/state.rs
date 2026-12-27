@@ -61,6 +61,7 @@ pub enum Quick {
 pub enum Menu {
     App(String),
     StartApp(String),
+    Folder(String),
     /// Asks first: many uninstallers do not.
     Uninstall(String),
     File(String),
@@ -116,6 +117,27 @@ pub enum Field {
     Filter,
     /// The search in what was copied.
     Clips,
+    FolderName,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FolderSort {
+    Name,
+    Color,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DragItem {
+    App(String),
+    Folder(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct StartDrag {
+    pub kind: DragItem,
+    pub hovered: Option<DragItem>,
+    pub started: Instant,
+    pub pos: Option<(f32, f32)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +185,17 @@ pub enum Act {
     Pin(String),
     Unpin(String),
     StartPin(String, bool),
+    FolderOpen(Option<String>),
+    FolderCreate,
+    FolderCreateWith(String, String),
+    FolderDelete(String),
+    FolderColor(String, String),
+    FolderAddApp(String, String),
+    FolderRemoveApp(String, String),
+    FolderMove(String, String),
+    FolderSort(FolderSort),
+    FolderColorBar,
+    FolderSortColor(Option<String>),
     Uninstall(String),
     HideApp(String),
     ChooseIcon(String),
@@ -434,6 +467,10 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+    pub start_folder: Option<String>,
+    pub start_drag: Option<StartDrag>,
+    pub start_color_bar: bool,
+    pub start_color_filter: Option<String>,
 }
 
 impl State {
@@ -514,6 +551,10 @@ impl State {
             main: 0,
             claude_ready: false,
             autostart: false,
+            start_folder: None,
+            start_drag: None,
+            start_color_bar: false,
+            start_color_filter: None,
         }
     }
     pub fn today(&self) -> Date {
